@@ -15,7 +15,7 @@ import HomeClient from '@/components/home/HomeClient'
 import BlogNoticeSection from '@/components/home/BlogNoticeSection'
 
 // Enable ISR (revalidate every 30 minutes)
-export const revalidate = 1800
+export const dynamic = 'force-dynamic'
 
 // ─── Data Types ──────────────────────────────────────────────
 interface ClassItem {
