@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB, User, toDoc } from '@/lib/db';
+import { prisma, toDoc } from '@/lib/db';
 import { createHash } from 'crypto';
 import { signAuthToken } from '@/lib/auth-cookie';
 
@@ -9,7 +9,6 @@ function hashPassword(password: string): string {
 
 export async function POST(request: NextRequest) {
   try {
-    await connectDB();
     const body = await request.json();
     const { email, password } = body;
 
@@ -20,8 +19,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Find user by email
-    const user = await User.findOne({ email }).lean();
+    const user = await prisma.user.findUnique({ where: { email } });
 
     if (!user) {
       return NextResponse.json(
@@ -48,15 +46,17 @@ export async function POST(request: NextRequest) {
     }
 
     // Build response without password
-    const userResponse = toDoc(user);
-    delete (userResponse as Record<string, unknown>).password;
+    const userResponse = toDoc(user) as Record<string, unknown>;
+    delete userResponse.password;
+
+    const token = await signAuthToken({ id: user.id, email: user.email, role: user.role });
 
     const response = NextResponse.json({
       user: userResponse,
+      token,
       message: `Welcome back, ${user.name || user.email}!`,
     });
 
-    const token = await signAuthToken({ id: user._id, email: user.email, role: user.role });
     response.cookies.set('eduAuthToken', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',

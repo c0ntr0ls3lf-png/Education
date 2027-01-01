@@ -114,6 +114,8 @@ interface ChapterData {
   imageVisible?: boolean;
   order: number | '';
   isActive: boolean;
+  part?: string | null;
+  sections?: string | null;
   chapterType?: string;
   visibility?: boolean;
   /** Extended metadata stored as JSON string in description */
@@ -1919,6 +1921,8 @@ export default function EditChapterModal({
             sidebarContent: data.sidebarContent || '', icon: data.icon || '', color: data.color || '#10B981',
             imageUrl: data.imageUrl || '', imageVisible: data.imageVisible !== false,
             order: data.order ?? 0, isActive: data.isActive !== false,
+            part: data.part || '',
+            sections: data.sections || '',
             chapterType, visibility, metaTitle, metaDescription, keywords,
             mainBookPdfUrl: data.mainBookPdfUrl || '',
             mcqPdfUrl: data.mcqPdfUrl || '',
@@ -2178,6 +2182,8 @@ export default function EditChapterModal({
         description, sidebarContent: formData.sidebarContent, icon: formData.icon, color: formData.color,
         imageUrl: formData.imageUrl || null, imageVisible: formData.imageVisible !== false,
         order: formData.order === '' ? 0 : (formData.order ?? 0), isActive: formData.isActive,
+        part: formData.part || null,
+        sections: formData.sections || null,
         mainBookPdfUrl: formData.mainBookPdfUrl || null,
         mcqPdfUrl: formData.mcqPdfUrl || null,
         cqPdfUrl: formData.cqPdfUrl || null,
@@ -2562,6 +2568,75 @@ export default function EditChapterModal({
                             {errors.subjectId && <p className="text-xs text-destructive mt-1">{errors.subjectId}</p>}
                           </div>
                         </div>
+
+                        {/* Main Book Sub-Tabs / Sections */}
+                        <div className="mt-5 pt-5 border-t space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <Label className="text-sm font-medium">Main Book Sub-Tabs / Sections</Label>
+                              <p className="text-xs text-muted-foreground">যেমন: 3.1, 3.2, 3.3, 3.4, 3.5 — Main Book ট্যাবে ক্লিক করলে নিচে এই ট্যাবগুলো দেখাবে ও ফিল্টার হবে</p>
+                            </div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => updateField('sections', JSON.stringify(['3.1', '3.2', '3.3', '3.4', '3.5']))}
+                            >
+                              + 3.1–3.5
+                            </Button>
+                          </div>
+                          {(() => {
+                            let secArr: string[] = []
+                            if (formData.sections) {
+                              try {
+                                const p = JSON.parse(formData.sections)
+                                if (Array.isArray(p)) secArr = p.map(String)
+                              } catch {
+                                secArr = String(formData.sections).split(',').map((s) => s.trim()).filter(Boolean)
+                              }
+                            }
+                            const setSecs = (next: string[]) =>
+                              updateField('sections', next.length > 0 ? JSON.stringify(next) : '')
+                            return (
+                              <div className="space-y-2">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                                  {secArr.map((secVal, idx) => (
+                                    <div key={idx} className="flex items-center gap-1.5">
+                                      <Input
+                                        value={secVal}
+                                        placeholder={`Tab ${idx + 1} (e.g. 3.${idx + 1})`}
+                                        className="h-9"
+                                        onChange={(e) => {
+                                          const next = [...secArr]
+                                          next[idx] = e.target.value
+                                          setSecs(next)
+                                        }}
+                                      />
+                                      <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="ghost"
+                                        className="h-8 w-8 text-destructive shrink-0"
+                                        onClick={() => setSecs(secArr.filter((_, i) => i !== idx))}
+                                      >
+                                        <X className="h-4 w-4" />
+                                      </Button>
+                                    </div>
+                                  ))}
+                                </div>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="text-xs"
+                                  onClick={() => setSecs([...secArr, ''])}
+                                >
+                                  <Plus className="h-3.5 w-3.5 mr-1" /> Add Sub-Tab
+                                </Button>
+                              </div>
+                            )
+                          })()}
+                        </div>
                       </div>
                     </>
                   )}
@@ -2794,6 +2869,75 @@ export default function EditChapterModal({
                             />
                             <p className="text-xs text-muted-foreground">Displays a Read Creative Questions PDF button under the Creative tab</p>
                           </div>
+                        </div>
+
+                        {/* Main Book Sub-Tabs / Sections */}
+                        <div className="mt-5 pt-5 border-t space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <Label className="text-sm font-medium">Main Book Sub-Tabs / Sections</Label>
+                              <p className="text-xs text-muted-foreground">যেমন: 3.1, 3.2, 3.3, 3.4, 3.5 — Main Book ট্যাবে ক্লিক করলে নিচে এই ট্যাবগুলো দেখাবে ও ফিল্টার হবে</p>
+                            </div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => updateField('sections', JSON.stringify(['3.1', '3.2', '3.3', '3.4', '3.5']))}
+                            >
+                              + 3.1–3.5
+                            </Button>
+                          </div>
+                          {(() => {
+                            let secArr: string[] = []
+                            if (formData.sections) {
+                              try {
+                                const p = JSON.parse(formData.sections)
+                                if (Array.isArray(p)) secArr = p.map(String)
+                              } catch {
+                                secArr = String(formData.sections).split(',').map((s) => s.trim()).filter(Boolean)
+                              }
+                            }
+                            const setSecs = (next: string[]) =>
+                              updateField('sections', next.length > 0 ? JSON.stringify(next) : '')
+                            return (
+                              <div className="space-y-2">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                                  {secArr.map((secVal, idx) => (
+                                    <div key={idx} className="flex items-center gap-1.5">
+                                      <Input
+                                        value={secVal}
+                                        placeholder={`Tab ${idx + 1} (e.g. 3.${idx + 1})`}
+                                        className="h-9"
+                                        onChange={(e) => {
+                                          const next = [...secArr]
+                                          next[idx] = e.target.value
+                                          setSecs(next)
+                                        }}
+                                      />
+                                      <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="ghost"
+                                        className="h-8 w-8 text-destructive shrink-0"
+                                        onClick={() => setSecs(secArr.filter((_, i) => i !== idx))}
+                                      >
+                                        <X className="h-4 w-4" />
+                                      </Button>
+                                    </div>
+                                  ))}
+                                </div>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="text-xs"
+                                  onClick={() => setSecs([...secArr, ''])}
+                                >
+                                  <Plus className="h-3.5 w-3.5 mr-1" /> Add Sub-Tab
+                                </Button>
+                              </div>
+                            )
+                          })()}
                         </div>
                       </div>
                     </>

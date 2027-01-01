@@ -7,9 +7,21 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { MathRenderer } from '@/components/exam/MathRenderer'
+import { FormattedSolution } from './FormattedSolution'
 import QuestionBadges from '@/components/shared/QuestionBadges'
 
 // ─── Types ──────────────────────────────────────────────
+interface SubMcqItem {
+  question: string
+  optionA?: string
+  optionB?: string
+  optionC?: string
+  optionD?: string
+  options?: Array<{ label: string; text: string }>
+  correctAnswer: string
+  explanation?: string
+}
+
 interface McqQuestion {
   id: string
   question: string
@@ -24,6 +36,9 @@ interface McqQuestion {
   marks: number
   difficulty: string
   order: number
+  mcqType?: string | null
+  stem?: string | null
+  subMcqs?: string | null
   // Source metadata
   board_name?: string | null
   exam_year?: number | null
@@ -102,7 +117,20 @@ export default function McqTab({ mcqQuestions, isAdmin, onEdit }: McqTabProps) {
   const [filterYear, setFilterYear] = useState('all')
   const [filterBoard, setFilterBoard] = useState('all')
   const [filterSource, setFilterSource] = useState('all')
+  const [filterMcqType, setFilterMcqType] = useState<'all' | 'single' | 'stem_based' | 'multiple_statement'>('all')
   const [showFilters, setShowFilters] = useState(false)
+
+  // ─── Counts per MCQ category ─────────────────────────
+  const typeCounts = useMemo(() => {
+    let single = 0, stem_based = 0, multiple_statement = 0
+    mcqQuestions.forEach((q) => {
+      const t = q.mcqType || 'single'
+      if (t === 'stem_based') stem_based++
+      else if (t === 'multiple_statement') multiple_statement++
+      else single++
+    })
+    return { single, stem_based, multiple_statement }
+  }, [mcqQuestions])
 
   // ─── Derived unique values for dropdowns ────────────
   const { uniqueYears, uniqueBoards, uniqueSources } = useMemo(() => {
@@ -136,18 +164,20 @@ export default function McqTab({ mcqQuestions, isAdmin, onEdit }: McqTabProps) {
       const matchYear = filterYear === 'all' || String(mcq.exam_year) === filterYear
       const matchBoard = filterBoard === 'all' || (mcq.board_name || '').toLowerCase() === filterBoard.toLowerCase()
       const matchSource = filterSource === 'all' || mcq.sourceType === filterSource
+      const matchMcqType = filterMcqType === 'all' || (mcq.mcqType || 'single') === filterMcqType
 
-      return matchText && matchYear && matchBoard && matchSource
+      return matchText && matchYear && matchBoard && matchSource && matchMcqType
     })
-  }, [mcqQuestions, searchQuery, filterYear, filterBoard, filterSource])
+  }, [mcqQuestions, searchQuery, filterYear, filterBoard, filterSource, filterMcqType])
 
-  const hasActiveFilters = searchQuery || filterYear !== 'all' || filterBoard !== 'all' || filterSource !== 'all'
+  const hasActiveFilters = searchQuery || filterYear !== 'all' || filterBoard !== 'all' || filterSource !== 'all' || filterMcqType !== 'all'
 
   const clearFilters = () => {
     setSearchQuery('')
     setFilterYear('all')
     setFilterBoard('all')
     setFilterSource('all')
+    setFilterMcqType('all')
   }
 
   const toggleAnswer = (id: string) => {
@@ -191,6 +221,40 @@ export default function McqTab({ mcqQuestions, isAdmin, onEdit }: McqTabProps) {
 
   return (
     <div className="space-y-3">
+      {/* ─── 3 MCQ Category Tabs ─────────────────────────── */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        {[
+          { key: 'single' as const, label: 'সাধারণ বহুনির্বাচনি', count: typeCounts.single },
+          { key: 'stem_based' as const, label: 'উদ্দীপকভিত্তিক বহুনির্বাচনি', count: typeCounts.stem_based },
+          { key: 'multiple_statement' as const, label: 'বহুপদী সমাপ্তিসূচক বহুনির্বাচনি', count: typeCounts.multiple_statement },
+        ].map((tab) => {
+          const isActive = filterMcqType === tab.key
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setFilterMcqType((prev) => (prev === tab.key ? 'all' : tab.key))}
+              className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border text-sm sm:text-base font-semibold transition-all ${
+                isActive
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                  : 'bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-800 hover:border-emerald-400 hover:text-emerald-600 dark:hover:text-emerald-400'
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span
+                className={`h-5 min-w-[22px] inline-flex items-center justify-center rounded-full text-xs font-bold px-1.5 ${
+                  isActive
+                    ? 'bg-white/20 text-white'
+                    : 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400'
+                }`}
+              >
+                {tab.count}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
       {/* ─── Search & Filter Bar ─────────────────────────── */}
       <div className="space-y-2">
         <div className="flex items-center gap-2">
@@ -327,15 +391,25 @@ export default function McqTab({ mcqQuestions, isAdmin, onEdit }: McqTabProps) {
           const options = getOptionsFromMcq(mcq)
           const hasAttempted = !!selectedAnswers[mcq.id]
 
+          let parsedSubMcqs: SubMcqItem[] = []
+          if (mcq.mcqType === 'stem_based' && mcq.subMcqs) {
+            try {
+              const p = JSON.parse(mcq.subMcqs)
+              if (Array.isArray(p) && p.length > 0) parsedSubMcqs = p
+            } catch { /* ignore */ }
+          }
+          const isStemBased = parsedSubMcqs.length > 0
+          const headerText = isStemBased ? (mcq.stem || mcq.question) : mcq.question
+
           return (
             <Card
               key={mcq.id}
-              className="border border-teal-200/60 dark:border-teal-900/40 rounded-lg bg-card shadow-sm overflow-hidden"
+              className="border border-gray-200 dark:border-gray-800 rounded-xl bg-white dark:bg-gray-900 hover:border-emerald-300 dark:hover:border-emerald-700/70 transition-colors shadow-xs overflow-hidden py-0 gap-0"
             >
               <CardContent className="p-0">
                 {/* Question - clickable to toggle answer */}
                 <div
-                  className="px-3 py-2 cursor-pointer select-none hover:bg-muted/30 transition-colors"
+                  className="px-3.5 py-2.5 cursor-pointer select-none hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20 transition-colors"
                   onClick={() => toggleAnswer(mcq.id)}
                 >
                   <div className="flex items-start justify-between gap-4">
@@ -346,10 +420,16 @@ export default function McqTab({ mcqQuestions, isAdmin, onEdit }: McqTabProps) {
                       </span>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start gap-2 flex-wrap">
-                          <MathRenderer content={mcq.question} className="text-sm leading-relaxed flex-1 min-w-[200px]" />
+                          <MathRenderer content={headerText} className="text-sm leading-relaxed flex-1 min-w-[200px]" />
                           <div className="flex items-center gap-1.5 flex-shrink-0 flex-wrap">
+                            {isStemBased && (
+                              <Badge variant="secondary" className="text-[10px] h-5 px-1.5 bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                                {parsedSubMcqs.length}টি প্রশ্ন
+                              </Badge>
+                            )}
                             <QuestionBadges
                               board_name={mcq.board_name}
+                              schoolName={mcq.schoolName}
                               exam_year={mcq.exam_year}
                               sourceType={mcq.sourceType}
                             />
@@ -386,7 +466,7 @@ export default function McqTab({ mcqQuestions, isAdmin, onEdit }: McqTabProps) {
                 </div>
 
                 {/* Answer Options - hidden by default, shown on click */}
-                {isAnswerVisible && (
+                {isAnswerVisible && !isStemBased && (
                   <div className="px-3 sm:px-4 pb-3 sm:pb-4 pt-0">
                     <div className="ml-7">
                       {/* Options Grid - Interactive */}
@@ -511,6 +591,101 @@ export default function McqTab({ mcqQuestions, isAdmin, onEdit }: McqTabProps) {
                   </div>
                 )}
 
+                {/* Stem-Based Sub-Questions (1 shared stem -> multiple sub-MCQs) */}
+                {isAnswerVisible && isStemBased && (
+                  <div className="px-3 sm:px-4 pb-3 sm:pb-4 pt-1 space-y-3 border-t border-border/40">
+                    {parsedSubMcqs.map((sub, subIdx) => {
+                      const subKey = `${mcq.id}-sub-${subIdx}`
+                      const subOpts = Array.isArray(sub.options) && sub.options.length > 0
+                        ? sub.options
+                        : [
+                            sub.optionA ? { label: 'A', text: sub.optionA } : null,
+                            sub.optionB ? { label: 'B', text: sub.optionB } : null,
+                            sub.optionC ? { label: 'C', text: sub.optionC } : null,
+                            sub.optionD ? { label: 'D', text: sub.optionD } : null,
+                          ].filter(Boolean) as Array<{ label: string; text: string }>
+                      const subCorrect = (sub.correctAnswer || '').toUpperCase()
+                      const subPicked = selectedAnswers[subKey]
+                      const subAttempted = !!subPicked
+                      const subExpOpen = openExplanationId === subKey
+
+                      return (
+                        <div key={subKey} className="ml-5 sm:ml-7 rounded-lg border border-border/60 bg-muted/15 p-3 space-y-2.5">
+                          <div className="flex items-start gap-2">
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-emerald-100 dark:bg-emerald-900/40 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                              {subIdx + 1}
+                            </span>
+                            <MathRenderer content={sub.question} className="text-sm leading-relaxed flex-1" />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            {subOpts.map((option) => {
+                              const isCorrect = option.label.toUpperCase() === subCorrect
+                              const isSelected = subPicked === option.label
+                              let containerClass = 'bg-card border-border/50 hover:border-border cursor-pointer'
+                              let labelClass = 'bg-muted text-muted-foreground'
+                              let textClass = 'text-foreground/80'
+                              let icon: React.ReactNode = null
+
+                              if (subAttempted) {
+                                if (isCorrect) {
+                                  containerClass = 'bg-emerald-50 dark:bg-emerald-950/20 border-emerald-300 dark:border-emerald-700'
+                                  labelClass = 'bg-emerald-200 dark:bg-emerald-800 text-emerald-800 dark:text-emerald-200'
+                                  textClass = 'text-emerald-800 dark:text-emerald-200 font-medium'
+                                  icon = <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                                } else if (isSelected) {
+                                  containerClass = 'bg-red-50 dark:bg-red-950/20 border-red-300 dark:border-red-700'
+                                  labelClass = 'bg-red-200 dark:bg-red-800 text-red-800 dark:text-red-200'
+                                  textClass = 'text-red-800 dark:text-red-200'
+                                  icon = <XCircle className="h-4 w-4 text-red-500 dark:text-red-400 shrink-0 mt-0.5" />
+                                } else {
+                                  containerClass = 'bg-card border-border/30 opacity-50'
+                                  textClass = 'text-foreground/50'
+                                }
+                              }
+
+                              return (
+                                <div
+                                  key={option.label}
+                                  onClick={(e) => handleOptionClick(e, subKey, option.label)}
+                                  className={`relative flex items-start gap-2 p-2 rounded-lg border transition-all duration-200 ${containerClass}`}
+                                >
+                                  <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-bold ${labelClass}`}>
+                                    {option.label}
+                                  </span>
+                                  <div className="flex-1 min-w-0">
+                                    <MathRenderer content={option.text} className={`text-sm leading-relaxed ${textClass}`} />
+                                  </div>
+                                  {icon}
+                                </div>
+                              )
+                            })}
+                          </div>
+
+                          {sub.explanation && (
+                            <div>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={(e) => { e.stopPropagation(); toggleExpand(subKey) }}
+                                className="h-7 text-[10px] gap-1 px-2 text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/20"
+                              >
+                                {subExpOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                                {subExpOpen ? 'Hide Explanation' : 'Show Explanation'}
+                              </Button>
+                              {subExpOpen && (
+                                <div className="mt-1.5 rounded-lg border border-teal-100 dark:border-teal-900/30 bg-teal-50/50 dark:bg-teal-950/10 p-2.5">
+                                  <FormattedSolution content={sub.explanation} className="text-sm leading-relaxed text-foreground/90" />
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+
                 {/* Explanation (expandable) */}
                 {mcq.explanation && isExpanded && (
                   <div className="border-t border-teal-100 dark:border-teal-900/30 bg-teal-50/50 dark:bg-teal-950/10 px-3 sm:px-4 py-3">
@@ -520,7 +695,7 @@ export default function McqTab({ mcqQuestions, isAdmin, onEdit }: McqTabProps) {
                         <p className="text-[10px] font-semibold text-teal-700 dark:text-teal-400 mb-1.5 uppercase tracking-wide">
                           Explanation
                         </p>
-                        <MathRenderer
+                        <FormattedSolution
                           content={mcq.explanation}
                           className="text-sm leading-relaxed text-foreground/90"
                         />

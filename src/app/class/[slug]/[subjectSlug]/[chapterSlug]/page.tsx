@@ -15,7 +15,10 @@ import { Breadcrumbs } from '@/components/shared/Breadcrumbs'
 import { AdBanner } from '@/components/shared/AdBanner'
 import ChapterContentClient from './ChapterContentClient'
 import ChapterNotesWidget from '@/components/content/ChapterNotesWidget'
-import { connectDB, waitForSeed, Class, Subject, Chapter, Explanation, CreativeQuestion, McqQuestion, toDoc } from '@/lib/db'
+import { prisma, toDoc } from '@/lib/db'
+import { buildQuestionFilters, sortQuestionsByPriority } from '@/lib/query-helpers'
+
+export const dynamic = 'force-dynamic'
 
 const subjectGradientMap: Record<string, string> = {
   physics: 'from-indigo-500 to-purple-600',
@@ -208,6 +211,7 @@ interface ChapterData {
   subjectId: string
   description?: string | null
   sidebarContent?: string | null
+  sections?: string | null
   explanations: Explanation[]
   creativeQuestions: CreativeQuestion[]
   mcqQuestions: McqQuestion[]
@@ -233,115 +237,55 @@ async function fetchChapterData(
   year?: string
 ): Promise<{ chapter: ChapterData; classData: { id: string; name: string; slug: string }; subjectData: { id: string; name: string; slug: string } } | null> {
   try {
-    await connectDB()
-
     const decodedClassSlug = decodeURIComponent(classSlug)
     const decodedSubjectSlug = decodeURIComponent(subjectSlug)
     const decodedChapterSlug = decodeURIComponent(chapterSlug)
 
-    // Find class by slug (only needed fields)
-    const cls = await Class.findOne({ slug: decodedClassSlug, isActive: true })
-      .select('_id name slug')
-      .lean()
+    const cls = await prisma.class.findFirst({
+      where: { slug: decodedClassSlug, isActive: true },
+      select: { id: true, name: true, slug: true },
+    })
     if (!cls) return null
 
-    // Find subject by slug (only needed fields)
-    const subject = await Subject.findOne({ classId: String(cls._id), slug: decodedSubjectSlug, isActive: true })
-      .select('_id name slug')
-      .lean()
+    const subject = await prisma.subject.findFirst({
+      where: { classId: cls.id, slug: decodedSubjectSlug, isActive: true },
+      select: { id: true, name: true, slug: true },
+    })
     if (!subject) return null
 
-    // Find chapter by slug (only needed fields)
-    const chapter = await Chapter.findOne({ subjectId: String(subject._id), slug: decodedChapterSlug, isActive: true })
-      .select('_id name slug subjectId description sidebarContent mainBookPdfUrl mcqPdfUrl cqPdfUrl')
-      .lean()
+    const chapter = await prisma.chapter.findFirst({
+      where: { subjectId: subject.id, slug: decodedChapterSlug, isActive: true },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        subjectId: true,
+        description: true,
+        sidebarContent: true,
+        sections: true,
+        mainBookPdfUrl: true,
+        mcqPdfUrl: true,
+        cqPdfUrl: true,
+      },
+    })
     if (!chapter) return null
 
-    const id = String(chapter._id)
-    const currentYear = new Date().getFullYear();
+    const id = chapter.id
+    const questionWhere = buildQuestionFilters({ chapterId: id, board, year })
 
-    const matchCq: Record<string, any> = { chapterId: id };
-    if (board && board !== 'all') {
-      matchCq.board_name = { $regex: new RegExp('^' + board.replace(/-/g, ' ') + '$', 'i') };
-    }
-    if (year && year !== 'all') {
-      const parsedYear = parseInt(year, 10);
-      if (!isNaN(parsedYear)) {
-        matchCq.exam_year = parsedYear;
-      }
-    }
+    const [explanations, rawCqs, rawMcqs, totalCqCount, totalMcqCount] = await Promise.all([
+      prisma.explanation.findMany({ where: { chapterId: id }, orderBy: { order: 'asc' } }),
+      prisma.creativeQuestion.findMany({ where: questionWhere as any }),
+      prisma.mcqQuestion.findMany({ where: questionWhere as any }),
+      prisma.creativeQuestion.count({ where: { chapterId: id } }),
+      prisma.mcqQuestion.count({ where: { chapterId: id } }),
+    ])
 
-    const matchMcq: Record<string, any> = { chapterId: id };
-    if (board && board !== 'all') {
-      matchMcq.board_name = { $regex: new RegExp('^' + board.replace(/-/g, ' ') + '$', 'i') };
-    }
-    if (year && year !== 'all') {
-      const parsedYear = parseInt(year, 10);
-      if (!isNaN(parsedYear)) {
-        matchMcq.exam_year = parsedYear;
-      }
-    }
+    const cqs = sortQuestionsByPriority(rawCqs)
+    const mcqs = sortQuestionsByPriority(rawMcqs)
 
-    const cqPipeline: Record<string, unknown>[] = [
-      { $match: matchCq },
-      {
-        $addFields: {
-          sortPriority: {
-            $switch: {
-              branches: [
-                { case: { $and: [ { $eq: ['$sourceType', 'board'] }, { $eq: ['$exam_year', currentYear] } ] }, then: 1 },
-                { case: { $eq: ['$sourceType', 'board'] }, then: 2 },
-                { case: { $eq: ['$sourceType', 'school'] }, then: 3 },
-                { case: { $eq: ['$sourceType', 'model_test'] }, then: 4 },
-              ],
-              default: 5,
-            },
-          },
-        },
-      },
-      { $sort: { sortPriority: 1, exam_year: -1, order: 1, label: 1 } },
-      { $project: { sortPriority: 0 } },
-    ];
-    const mcqPipeline: Record<string, unknown>[] = [
-      { $match: matchMcq },
-      {
-        $addFields: {
-          sortPriority: {
-            $switch: {
-              branches: [
-                { case: { $and: [ { $eq: ['$sourceType', 'board'] }, { $eq: ['$exam_year', currentYear] } ] }, then: 1 },
-                { case: { $eq: ['$sourceType', 'board'] }, then: 2 },
-                { case: { $eq: ['$sourceType', 'school'] }, then: 3 },
-                { case: { $eq: ['$sourceType', 'model_test'] }, then: 4 },
-              ],
-              default: 5,
-            },
-          },
-        },
-      },
-      { $sort: { sortPriority: 1, exam_year: -1, order: 1 } },
-      { $project: { sortPriority: 0 } },
-    ];
-
-    const [explanations, cqs, mcqs, totalCqCount, totalMcqCount] = await Promise.all([
-      Explanation.find({ chapterId: id }).sort({ order: 1 }).lean(),
-      CreativeQuestion.aggregate(cqPipeline as any),
-      McqQuestion.aggregate(mcqPipeline as any),
-      CreativeQuestion.countDocuments({ chapterId: id }),
-      McqQuestion.countDocuments({ chapterId: id })
-    ]);
-
-    const classData = {
-      id: String(cls._id),
-      name: cls.name,
-      slug: cls.slug
-    }
-
-    const subjectData = {
-      id: String(subject._id),
-      name: subject.name,
-      slug: subject.slug
-    }
+    const classData = { id: cls.id, name: cls.name, slug: cls.slug }
+    const subjectData = { id: subject.id, name: subject.name, slug: subject.slug }
 
     const chapterWithContent = {
       ...chapter,
@@ -352,14 +296,14 @@ async function fetchChapterData(
       totalMcqCount,
       subject: {
         ...subjectData,
-        class: classData
-      }
+        class: classData,
+      },
     }
 
     return toDoc<{ chapter: ChapterData; classData: { id: string; name: string; slug: string }; subjectData: { id: string; name: string; slug: string } }>({
       chapter: chapterWithContent,
       classData,
-      subjectData
+      subjectData,
     })
   } catch (err) {
     console.error('fetchChapterData direct DB error:', err)
@@ -374,18 +318,17 @@ async function fetchChapterMeta(
   chapterSlug: string,
 ): Promise<{ chapterName: string; subjectName: string; description?: string | null } | null> {
   try {
-    await connectDB()
     const decodedClassSlug = decodeURIComponent(classSlug)
     const decodedSubjectSlug = decodeURIComponent(subjectSlug)
     const decodedChapterSlug = decodeURIComponent(chapterSlug)
 
-    const cls = await Class.findOne({ slug: decodedClassSlug, isActive: true }).select('_id').lean()
+    const cls = await prisma.class.findFirst({ where: { slug: decodedClassSlug, isActive: true }, select: { id: true } })
     if (!cls) return null
-    const subject = await Subject.findOne({ classId: String(cls._id), slug: decodedSubjectSlug, isActive: true }).select('_id name').lean()
+    const subject = await prisma.subject.findFirst({ where: { classId: cls.id, slug: decodedSubjectSlug, isActive: true }, select: { id: true, name: true } })
     if (!subject) return null
-    const chapter = await Chapter.findOne({ subjectId: String(subject._id), slug: decodedChapterSlug, isActive: true }).select('name description').lean()
+    const chapter = await prisma.chapter.findFirst({ where: { subjectId: subject.id, slug: decodedChapterSlug, isActive: true }, select: { name: true, description: true } })
     if (!chapter) return null
-    return { chapterName: (chapter as any).name, subjectName: (subject as any).name, description: (chapter as any).description }
+    return { chapterName: chapter.name, subjectName: subject.name, description: chapter.description }
   } catch {
     return null
   }
@@ -449,9 +392,9 @@ export default async function ChapterDetailPage({
   const totalQuestions = explanationCount + creativeCount + mcqCount
 
   return (
-    <main className="min-h-screen bg-white dark:bg-gray-950">
+    <main className="min-h-screen bg-white dark:bg-gray-950 font-sans">
       {/* Breadcrumbs */}
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-6">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-4">
         <Breadcrumbs
           items={[
             { label: classData.name, href: `/class/${classData.slug}` },
@@ -461,17 +404,17 @@ export default async function ChapterDetailPage({
         />
       </div>
 
-      {/* Simple Header — matches Subject → Chapters page */}
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
-        <div className="flex items-center gap-3 mb-2">
-          <div className={`h-10 w-10 rounded-xl bg-gradient-to-r ${gradient} text-white flex items-center justify-center`}>
-            {renderSubjectIcon(subjectData.slug, 'h-5 w-5 text-white')}
+      {/* Chapter Header — matches home page colors & typography */}
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-4 sm:py-5">
+        <div className="flex items-center gap-3 mb-1.5">
+          <div className="h-10 w-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            {renderSubjectIcon(subjectData.slug, 'h-5 w-5')}
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 dark:text-white">
             {chapter.name}
           </h1>
         </div>
-        <p className="text-gray-500 dark:text-gray-400 text-base ml-[52px]">
+        <p className="text-gray-600 dark:text-gray-300 text-sm sm:text-base ml-[52px]">
           {totalQuestions > 0
             ? `${totalQuestions} questions available — Main Book, MCQ, and Creative`
             : 'Study materials and practice questions for this chapter'}
@@ -479,7 +422,7 @@ export default async function ChapterDetailPage({
       </div>
 
       {/* Content Area */}
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pb-8 sm:pb-10">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8">
         <div className="flex-1 min-w-0">
           <ChapterContentClient
             explanations={allExplanations}
@@ -491,6 +434,7 @@ export default async function ChapterDetailPage({
             mcqPdfUrl={chapter.mcqPdfUrl ?? null}
             cqPdfUrl={chapter.cqPdfUrl ?? null}
             chapterName={chapter.name}
+            chapterSections={chapter.sections ?? null}
             subjectName={subjectData.name}
             subjectSlug={subjectData.slug}
           />

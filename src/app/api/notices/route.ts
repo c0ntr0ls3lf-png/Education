@@ -1,14 +1,15 @@
 import { NextResponse } from 'next/server'
-import { connectDB, Notice, toDoc } from '@/lib/db'
+import { prisma, toDoc } from '@/lib/db'
 
 export async function GET(request: Request) {
   try {
-    await connectDB()
     const { searchParams } = new URL(request.url)
     const all = searchParams.get('all') === 'true'
 
-    const filter = all ? {} : { isActive: true }
-    const notices = await Notice.find(filter).sort({ isImportant: -1, createdAt: -1 }).lean()
+    const notices = await prisma.notice.findMany({
+      where: all ? {} : { isActive: true },
+      orderBy: [{ isImportant: 'desc' }, { createdAt: 'desc' }],
+    })
     return NextResponse.json(toDoc(notices))
   } catch (error) {
     console.error('Error fetching notices:', error)
@@ -18,7 +19,6 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    await connectDB()
     const body = await request.json()
     const { title, content, category, isImportant, isActive } = body
 
@@ -31,16 +31,18 @@ export async function POST(request: Request) {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/(^-|-$)/g, '') + '-' + Date.now().toString().slice(-4)
 
-    const notice = await Notice.create({
-      title: title.trim(),
-      slug,
-      content,
-      category,
-      isImportant: isImportant === true,
-      isActive: isActive !== false,
+    const notice = await prisma.notice.create({
+      data: {
+        title: title.trim(),
+        slug,
+        content,
+        category,
+        isImportant: isImportant === true,
+        isActive: isActive !== false,
+      },
     })
 
-    return NextResponse.json(toDoc(notice.toObject()))
+    return NextResponse.json(toDoc(notice))
   } catch (error) {
     console.error('Error creating notice:', error)
     return NextResponse.json({ error: 'Failed to create notice' }, { status: 500 })

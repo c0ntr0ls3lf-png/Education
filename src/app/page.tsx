@@ -10,7 +10,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { connectDB, Class, Subject, BlogPost as BlogPostModel, Notice as NoticeModel, toDoc } from '@/lib/db'
+import { prisma, toDoc } from '@/lib/db'
 import HomeClient from '@/components/home/HomeClient'
 import BlogNoticeSection from '@/components/home/BlogNoticeSection'
 
@@ -53,7 +53,10 @@ interface NoticeItem {
 // ─── Auto Sync Notices (Runs in background, throttled to once per hour) ───
 async function syncNoticesIfNeeded() {
   try {
-    const latestNotice = await NoticeModel.findOne().sort({ createdAt: -1 }).select('createdAt').lean()
+    const latestNotice = await prisma.notice.findFirst({
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    })
     const oneHour = 60 * 60 * 1000
 
     if (!latestNotice || (Date.now() - new Date(latestNotice.createdAt).getTime() > oneHour)) {
@@ -104,7 +107,7 @@ async function syncNoticesIfNeeded() {
 
       for (const item of itemsToProcess) {
         if (!item.title) continue
-        const existing = await NoticeModel.findOne({ title: item.title.trim() })
+        const existing = await prisma.notice.findFirst({ where: { title: item.title.trim() } })
         if (existing) continue
 
         const title = item.title.trim()
@@ -129,14 +132,16 @@ async function syncNoticesIfNeeded() {
 
         const isImportant = title.includes('ভর্তি') || title.includes('ফলাফল') || title.includes('রুটিন') || title.includes('আহ্বান')
 
-        await NoticeModel.create({
-          title,
-          slug,
-          content,
-          category,
-          isImportant,
-          isActive: true,
-          createdAt: new Date(item.pubDate || new Date()),
+        await prisma.notice.create({
+          data: {
+            title,
+            slug,
+            content,
+            category,
+            isImportant,
+            isActive: true,
+            createdAt: new Date(item.pubDate || new Date()),
+          },
         })
       }
       console.log('✅ Automatic notice sync completed successfully.')
@@ -149,28 +154,32 @@ async function syncNoticesIfNeeded() {
 // ─── Server Data Fetching (direct DB query — no internal HTTP) ─
 async function fetchData() {
   try {
-    await connectDB()
-
-    const classes = await Class.find({ isActive: true }).sort({ number: 1 }).lean()
-    const subjects = await Subject.find({ isActive: true }).sort({ order: 1 }).lean()
-    const blogPosts = await BlogPostModel.find({ isActive: true }).sort({ createdAt: -1 }).limit(6).lean()
-    const notices = await NoticeModel.find({ isActive: true }).sort({ isImportant: -1, createdAt: -1 }).limit(10).lean()
-
-    // Group subjects by classId
-    const subjectsByClass = new Map<string, typeof subjects>()
-    for (const s of subjects) {
-      const key = String(s.classId)
-      if (!subjectsByClass.has(key)) subjectsByClass.set(key, [])
-      subjectsByClass.get(key)!.push(s)
-    }
-
-    const result = classes.map(cls => ({
-      ...cls,
-      subjects: subjectsByClass.get(String(cls._id)) || [],
-    }))
+    const [classes, blogPosts, notices] = await Promise.all([
+      prisma.class.findMany({
+        where: { isActive: true },
+        orderBy: { number: 'asc' },
+        include: {
+          subjects: {
+            where: { isActive: true },
+            orderBy: { order: 'asc' },
+            select: { id: true, name: true },
+          },
+        },
+      }),
+      prisma.blogPost.findMany({
+        where: { isActive: true },
+        orderBy: { createdAt: 'desc' },
+        take: 6,
+      }),
+      prisma.notice.findMany({
+        where: { isActive: true },
+        orderBy: [{ isImportant: 'desc' }, { createdAt: 'desc' }],
+        take: 10,
+      }),
+    ])
 
     return {
-      classes: toDoc<ClassItem[]>(result),
+      classes: toDoc<ClassItem[]>(classes),
       blogPosts: toDoc<BlogPostItem[]>(blogPosts),
       notices: toDoc<NoticeItem[]>(notices),
     }
@@ -315,9 +324,9 @@ export default async function HomePage() {
       </section>
 
       {/* ═══════════ BLOG + NOTICE BOARD SECTION ═══════════ */}
-      <section className="py-16 sm:py-20 bg-white dark:bg-gray-950">
+      <section className="py-12 sm:py-14 bg-white dark:bg-gray-950">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-10 sm:mb-14">
+          <div className="text-center mb-10 sm:mb-12">
             <h2 className="text-3xl sm:text-4xl font-bold text-gray-900 dark:text-white mb-3">
               Everything You Need to Excel
             </h2>
@@ -332,15 +341,6 @@ export default async function HomePage() {
           />
         </div>
       </section>
-
-      {/* ═══════════ FOOTER ═══════════ */}
-      <footer className="bg-gray-900 dark:bg-gray-950 text-gray-400 py-8 mt-auto">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <p className="text-sm">
-            &copy; {new Date().getFullYear()} EduLMS. Your class to start learning - It&apos;s completely free!
-          </p>
-        </div>
-      </footer>
     </div>
   )
 }

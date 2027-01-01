@@ -1,14 +1,13 @@
 import { NextResponse } from 'next/server'
-import { connectDB, BlogPost, toDoc } from '@/lib/db'
+import { prisma, toDoc } from '@/lib/db'
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB()
     const { id } = await params
-    const post = await BlogPost.findById(id).lean()
+    const post = await prisma.blogPost.findUnique({ where: { id } })
 
     if (!post) {
       return NextResponse.json({ error: 'Blog post not found' }, { status: 404 })
@@ -26,7 +25,6 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB()
     const { id } = await params
     const body = await request.json()
     const { title, content, coverImage, category, isActive } = body
@@ -35,17 +33,18 @@ export async function PUT(
       return NextResponse.json({ error: 'Title and content are required' }, { status: 400 })
     }
 
-    const updated = await BlogPost.findByIdAndUpdate(
-      id,
-      {
-        title: title.trim(),
-        content,
-        coverImage: coverImage?.trim() || null,
-        category: category?.trim() || 'General',
-        isActive: isActive !== false,
-      },
-      { new: true }
-    ).lean()
+    const updated = await prisma.blogPost
+      .update({
+        where: { id },
+        data: {
+          title: title.trim(),
+          content,
+          coverImage: coverImage?.trim() || null,
+          category: category?.trim() || 'General',
+          isActive: isActive !== false,
+        },
+      })
+      .catch(() => null)
 
     if (!updated) {
       return NextResponse.json({ error: 'Blog post not found' }, { status: 404 })
@@ -63,9 +62,8 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB()
     const { id } = await params
-    const deleted = await BlogPost.findByIdAndDelete(id)
+    const deleted = await prisma.blogPost.delete({ where: { id } }).catch(() => null)
 
     if (!deleted) {
       return NextResponse.json({ error: 'Blog post not found' }, { status: 404 })

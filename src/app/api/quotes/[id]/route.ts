@@ -1,22 +1,24 @@
 import { NextResponse } from 'next/server'
-import { connectDB, Quote, toDoc } from '@/lib/db'
+import { prisma, toDoc } from '@/lib/db'
 
 export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB()
     const { id } = await params
     const body = await request.json()
     const { text, author, order, isActive } = body
 
-    const quote = await Quote.findByIdAndUpdate(id, {
-      ...(text !== undefined && { text: text.trim() }),
-      ...(author !== undefined && { author: author?.trim() || null }),
-      ...(order !== undefined && { order }),
-      ...(isActive !== undefined && { isActive }),
-    }, { new: true }).lean()
+    const quote = await prisma.quote.update({
+      where: { id },
+      data: {
+        ...(text !== undefined && { text: text.trim() }),
+        ...(author !== undefined && { author: author?.trim() || null }),
+        ...(order !== undefined && { order }),
+        ...(isActive !== undefined && { isActive }),
+      },
+    })
 
     return NextResponse.json(toDoc(quote))
   } catch {
@@ -29,9 +31,8 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB()
     const { id } = await params
-    await Quote.findByIdAndDelete(id)
+    await prisma.quote.delete({ where: { id } })
     return NextResponse.json({ success: true })
   } catch {
     return NextResponse.json({ error: 'Failed to delete quote' }, { status: 500 })

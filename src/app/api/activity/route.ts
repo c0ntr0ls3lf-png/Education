@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB, ActivityLog, toDoc } from '@/lib/db';
-import { verifyAuthToken } from '@/lib/auth-cookie';
+import { prisma, toDoc } from '@/lib/db';
+import { getAuthUser } from '@/lib/api-auth';
 
 export async function GET(request: NextRequest) {
   try {
-    await connectDB();
-    const rawToken = request.cookies.get('eduAuthToken')?.value;
-    const authUser = rawToken ? await verifyAuthToken(rawToken) : null;
+    const authUser = await getAuthUser(request);
 
     if (!authUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -16,18 +14,18 @@ export async function GET(request: NextRequest) {
     const limit = parseInt(searchParams.get('limit') || '50', 10);
     const userId = searchParams.get('userId');
 
-    const filter: Record<string, any> = {};
+    const where: Record<string, any> = {};
     if (authUser.role === 'admin') {
-      if (userId) filter.userId = userId;
+      if (userId) where.userId = userId;
     } else {
-      // Non-admins can only view their own activity logs
-      filter.userId = authUser.id;
+      where.userId = authUser.id;
     }
 
-    const logs = await ActivityLog.find(filter)
-      .sort({ createdAt: -1 })
-      .limit(limit)
-      .lean();
+    const logs = await prisma.activityLog.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    });
 
     return NextResponse.json(toDoc(logs));
   } catch (error) {

@@ -1,4 +1,4 @@
-import { connectDB, Quote } from './db'
+import { prisma } from './db'
 
 const bengaliQuotes = [
   { text: 'জ্ঞানই শক্তি।', author: 'ফ্রান্সিস বেকন' },
@@ -57,22 +57,20 @@ const bengaliQuotes = [
 ]
 
 export async function seedQuotes() {
-  await connectDB()
-  const existing = await Quote.countDocuments()
+  const existing = await prisma.quote.count()
   if (existing > 0) {
     console.log(`Quotes already seeded (${existing} found). Skipping.`)
     return
   }
 
-  for (let i = 0; i < bengaliQuotes.length; i++) {
-    const q = bengaliQuotes[i]
-    await Quote.create({
+  await prisma.quote.createMany({
+    data: bengaliQuotes.map((q, i) => ({
       text: q.text,
       author: q.author,
       order: i,
       isActive: true,
-    })
-  }
+    })),
+  })
 
   console.log(`Seeded ${bengaliQuotes.length} Bengali quotes.`)
 }

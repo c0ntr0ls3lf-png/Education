@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next'
-import { connectDB, Class } from '@/lib/db'
+import { prisma } from '@/lib/db'
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://edulms.com'
@@ -16,8 +16,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // Dynamic URLs from classes in the database
   try {
-    await connectDB()
-    const classes = await Class.find({ isActive: true }).select('slug').lean()
+    const classes = await prisma.class.findMany({
+      where: { isActive: true },
+      select: { slug: true },
+    })
     
     const classUrls = classes.map((cls) => ({
       url: `${baseUrl}/class/${cls.slug}`,

@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuthToken } from '@/lib/auth-cookie';
-import { connectDB, User, toDoc } from '@/lib/db';
+import { prisma, toDoc } from '@/lib/db';
 
 export async function GET(request: NextRequest) {
   try {
-    const token = request.cookies.get('eduAuthToken')?.value;
+    const token =
+      request.cookies.get('eduAuthToken')?.value ||
+      request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
 
     if (!token) {
       return NextResponse.json(
@@ -22,9 +24,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    await connectDB();
-
-    const user = await User.findById(payload.id).lean();
+    const user = await prisma.user.findUnique({ where: { id: payload.id } });
 
     if (!user) {
       return NextResponse.json(

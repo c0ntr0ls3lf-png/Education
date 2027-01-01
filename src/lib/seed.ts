@@ -1,4 +1,4 @@
-import { connectDB, Class, Subject, Chapter, Explanation, CreativeQuestion, McqQuestion, Testimonial, FAQ, AdZone, User, Setting, Category, Subcategory } from './db';
+import { prisma } from './db';
 import { seedQuotes } from './seed-quotes';
 import { createHash } from 'crypto';
 
@@ -103,30 +103,30 @@ function slugify(str: string): string {
 }
 
 async function seedClasses() {
-  const existing = await Class.countDocuments();
+  const existing = await prisma.class.count();
   if (existing > 0) {
     console.log('Classes already exist, skipping...');
     return;
   }
 
-  const academicCategory = await Category.findOne({ slug: 'academic-curriculum' }).lean();
-  const primarySub = await Subcategory.findOne({ name: 'Primary Education' }).lean();
-  const secondarySub = await Subcategory.findOne({ name: 'Secondary Education' }).lean();
-  const higherSecondarySub = await Subcategory.findOne({ name: 'Higher Secondary Education' }).lean();
+  const academicCategory = await prisma.category.findFirst({ where: { slug: 'academic-curriculum' } });
+  const primarySub = await prisma.subcategory.findFirst({ where: { name: 'Primary Education' } });
+  const secondarySub = await prisma.subcategory.findFirst({ where: { name: 'Secondary Education' } });
+  const higherSecondarySub = await prisma.subcategory.findFirst({ where: { name: 'Higher Secondary Education' } });
 
-  const categoryId = academicCategory ? String(academicCategory._id) : null;
+  const categoryId = academicCategory ? String(academicCategory.id) : null;
 
   for (let i = 1; i <= 12; i++) {
     let subcategoryId: string | null = null;
     if (i <= 5) {
-      subcategoryId = primarySub ? String(primarySub._id) : null;
+      subcategoryId = primarySub ? String(primarySub.id) : null;
     } else if (i <= 10) {
-      subcategoryId = secondarySub ? String(secondarySub._id) : null;
+      subcategoryId = secondarySub ? String(secondarySub.id) : null;
     } else {
-      subcategoryId = higherSecondarySub ? String(higherSecondarySub._id) : null;
+      subcategoryId = higherSecondarySub ? String(higherSecondarySub.id) : null;
     }
 
-    await Class.create({
+    await prisma.class.create({ data: {
       name: `Class ${i}`,
       slug: `class-${i}`,
       number: i,
@@ -137,52 +137,52 @@ async function seedClasses() {
       isActive: true,
       categoryId,
       subcategoryId,
-    });
+    } });
   }
   console.log('✅ 12 classes created');
 }
 
 async function seedSubjects() {
-  const existing = await Subject.countDocuments();
+  const existing = await prisma.subject.count();
   if (existing > 0) {
     console.log('Subjects already exist, skipping...');
     return;
   }
 
   for (let i = 1; i <= 12; i++) {
-    const classRecord = await Class.findOne({ number: i }).lean();
+    const classRecord = await prisma.class.findFirst({ where: { number: i } });
     if (!classRecord) continue;
 
     const subjects = classSubjects[i] || [];
     for (let j = 0; j < subjects.length; j++) {
       const subj = subjects[j];
-      await Subject.create({
+      await prisma.subject.create({ data: {
           name: subj.name,
           slug: `${subj.name.toLowerCase().replace(/\s+/g, '-')}-class-${i}`,
-          classId: classRecord._id,
+          classId: classRecord.id,
           description: `${subj.name} for Class ${i}`,
           icon: subj.icon,
           color: subj.color,
           order: j + 1,
           isActive: true,
-  });
+  } });
     }
   }
   console.log('✅ Subjects created');
 }
 
 async function seedChapters() {
-  const existing = await Chapter.countDocuments();
+  const existing = await prisma.chapter.count();
   if (existing > 0) {
     console.log('Chapters already exist, skipping...');
     return;
   }
 
   // Get Class 10 Physics subject
-  const class10 = await Class.findOne({ number: 10 }).lean();
+  const class10 = await prisma.class.findFirst({ where: { number: 10 } });
   if (!class10) return;
 
-  const physicsSubject = await Subject.findOne({ classId: class10._id, name: 'Physics' }).lean();
+  const physicsSubject = await prisma.subject.findFirst({ where: { classId: class10.id, name: 'Physics' } });
   if (!physicsSubject) return;
 
   const chapters = [
@@ -229,33 +229,33 @@ async function seedChapters() {
   ];
 
   for (let i = 0; i < chapters.length; i++) {
-    await Chapter.create({
+    await prisma.chapter.create({ data: {
         name: chapters[i].name,
         slug: chapters[i].slug,
-        subjectId: physicsSubject._id,
+        subjectId: physicsSubject.id,
         description: chapters[i].description,
         icon: chapters[i].icon,
         color: chapters[i].color,
         order: i + 1,
         isActive: true,
-  });
+  } });
   }
   console.log('✅ Chapters created for Class 10 Physics');
 }
 
 async function seedExplanations() {
-  const existing = await Explanation.countDocuments();
+  const existing = await prisma.explanation.count();
   if (existing > 0) {
     console.log('Explanations already exist, skipping...');
     return;
   }
 
-  const class10 = await Class.findOne({ number: 10 }).lean();
+  const class10 = await prisma.class.findFirst({ where: { number: 10 } });
   if (!class10) return;
-  const physicsSubject = await Subject.findOne({ classId: class10._id, name: 'Physics' }).lean();
+  const physicsSubject = await prisma.subject.findFirst({ where: { classId: class10.id, name: 'Physics' } });
   if (!physicsSubject) return;
 
-  const chapters = await Chapter.find({ subjectId: physicsSubject._id }).sort({ order: 1 }).lean();
+  const chapters = await prisma.chapter.findMany({ where: { subjectId: physicsSubject.id }, orderBy: { order: 'asc' } });
 
   const explanationsData: Record<string, { question: string; solution: string; videoUrl: string; difficulty: string; tags: string }[]> = {
     Motion: [
@@ -358,8 +358,8 @@ async function seedExplanations() {
     const chapterExplanations = explanationsData[chapter.name] || [];
     for (let i = 0; i < chapterExplanations.length; i++) {
       const exp = chapterExplanations[i];
-      await Explanation.create({
-          chapterId: chapter._id,
+      await prisma.explanation.create({ data: {
+          chapterId: chapter.id,
           question: exp.question,
           solution: exp.solution,
           videoUrl: exp.videoUrl,
@@ -367,25 +367,25 @@ async function seedExplanations() {
           difficulty: exp.difficulty,
           tags: exp.tags,
           isActive: true,
-      });
+      } });
     }
   }
   console.log('✅ Explanations created');
 }
 
 async function seedCreativeQuestions() {
-  const existing = await CreativeQuestion.countDocuments();
+  const existing = await prisma.creativeQuestion.count();
   if (existing > 0) {
     console.log('Creative questions already exist, skipping...');
     return;
   }
 
-  const class10 = await Class.findOne({ number: 10 }).lean();
+  const class10 = await prisma.class.findFirst({ where: { number: 10 } });
   if (!class10) return;
-  const physicsSubject = await Subject.findOne({ classId: class10._id, name: 'Physics' }).lean();
+  const physicsSubject = await prisma.subject.findFirst({ where: { classId: class10.id, name: 'Physics' } });
   if (!physicsSubject) return;
 
-  const chapters = await Chapter.find({ subjectId: physicsSubject._id }).sort({ order: 1 }).lean();
+  const chapters = await prisma.chapter.findMany({ where: { subjectId: physicsSubject.id }, orderBy: { order: 'asc' } });
 
   const creativeData: Record<string, { label: string; question: string; answer: string; marks: number; difficulty: string; explanation: string }[]> = {
     Motion: [
@@ -570,8 +570,8 @@ async function seedCreativeQuestions() {
       const board_name = testBoards[i % testBoards.length];
       const exam_year = testYears[i % testYears.length];
 
-      await CreativeQuestion.create({
-          chapterId: chapter._id,
+      await prisma.creativeQuestion.create({ data: {
+          chapterId: chapter.id,
           label: q.label,
           question: q.question,
           answer: q.answer,
@@ -583,25 +583,25 @@ async function seedCreativeQuestions() {
           board_name,
           exam_year,
           sourceType: 'board',
-  });
+  } });
     }
   }
   console.log('✅ Creative questions created');
 }
 
 async function seedMcqQuestions() {
-  const existing = await McqQuestion.countDocuments();
+  const existing = await prisma.mcqQuestion.count();
   if (existing > 0) {
     console.log('MCQ questions already exist, skipping...');
     return;
   }
 
-  const class10 = await Class.findOne({ number: 10 }).lean();
+  const class10 = await prisma.class.findFirst({ where: { number: 10 } });
   if (!class10) return;
-  const physicsSubject = await Subject.findOne({ classId: class10._id, name: 'Physics' }).lean();
+  const physicsSubject = await prisma.subject.findFirst({ where: { classId: class10.id, name: 'Physics' } });
   if (!physicsSubject) return;
 
-  const chapters = await Chapter.find({ subjectId: physicsSubject._id }).sort({ order: 1 }).lean();
+  const chapters = await prisma.chapter.findMany({ where: { subjectId: physicsSubject.id }, orderBy: { order: 'asc' } });
 
   const mcqData: Record<string, { question: string; optionA: string; optionB: string; optionC: string; optionD: string; correctAnswer: string; explanation: string; difficulty: string }[]> = {
     Motion: [
@@ -665,8 +665,8 @@ async function seedMcqQuestions() {
       const board_name = testBoards[i % testBoards.length];
       const exam_year = testYears[i % testYears.length];
 
-      await McqQuestion.create({
-          chapterId: chapter._id,
+      await prisma.mcqQuestion.create({ data: {
+          chapterId: chapter.id,
           question: q.question,
           optionA: q.optionA,
           optionB: q.optionB,
@@ -681,14 +681,14 @@ async function seedMcqQuestions() {
           board_name,
           exam_year,
           sourceType: 'board',
-  });
+  } });
     }
   }
   console.log('✅ MCQ questions created');
 }
 
 async function seedTestimonials() {
-  const existing = await Testimonial.countDocuments();
+  const existing = await prisma.testimonial.count();
   if (existing > 0) {
     console.log('Testimonials already exist, skipping...');
     return;
@@ -734,20 +734,20 @@ async function seedTestimonials() {
 
 
   for (const t of testimonials) {
-    await Testimonial.create({
+    await prisma.testimonial.create({ data: {
         name: t.name,
         role: t.role,
         content: t.content,
         rating: t.rating,
         order: t.order,
         isActive: true,
-  });
+  } });
   }
   console.log('✅ Testimonials created');
 }
 
 async function seedFaqs() {
-  const existing = await FAQ.countDocuments();
+  const existing = await prisma.fAQ.count();
   if (existing > 0) {
     console.log('FAQs already exist, skipping...');
     return;
@@ -805,19 +805,19 @@ async function seedFaqs() {
   ];
 
   for (const f of faqs) {
-    await FAQ.create({
+    await prisma.fAQ.create({ data: {
         question: f.question,
         answer: f.answer,
         category: f.category,
         order: f.order,
         isActive: true,
-  });
+  } });
   }
   console.log('✅ FAQs created');
 }
 
 async function seedAdZones() {
-  const existing = await AdZone.countDocuments();
+  const existing = await prisma.adZone.count();
   if (existing > 0) {
     console.log('Ad zones already exist, skipping...');
     return;
@@ -881,7 +881,7 @@ async function seedAdZones() {
   ];
 
   for (const ad of adZones) {
-    await AdZone.create({
+    await prisma.adZone.create({ data: {
         name: ad.name,
         slug: ad.slug,
         location: ad.location,
@@ -889,45 +889,45 @@ async function seedAdZones() {
         code: ad.code,
         provider: ad.provider,
         isActive: ad.isActive,
-  });
+  } });
   }
   console.log('✅ Ad zones created');
 }
 
 async function seedUsers() {
-  const existingAdmin = await User.findOne({ email: 'admin@edu.com' }).lean();
+  const existingAdmin = await prisma.user.findFirst({ where: { email: 'admin@edu.com' } });
   if (existingAdmin) {
     console.log('Admin user already exists, skipping...');
   } else {
-    await User.create({
+    await prisma.user.create({ data: {
         email: 'admin@edu.com',
         name: 'Admin User',
         role: 'admin',
         password: hashPassword('admin'), // Demo: login with 'admin'
         emailVerified: true,
         provider: 'credentials',
-  });
+  } });
     console.log('✅ Admin user created');
   }
 
-  const existingStudent = await User.findOne({ email: 'student@edu.com' }).lean();
+  const existingStudent = await prisma.user.findFirst({ where: { email: 'student@edu.com' } });
   if (existingStudent) {
     console.log('Student user already exists, skipping...');
   } else {
-    await User.create({
+    await prisma.user.create({ data: {
         email: 'student@edu.com',
         name: 'Demo Student',
         role: 'student',
         password: hashPassword('demo'), // Demo: login with 'demo'
         emailVerified: true,
         provider: 'credentials',
-  });
+  } });
     console.log('✅ Student user created');
   }
 }
 
 async function seedSettings() {
-  const existing = await Setting.countDocuments();
+  const existing = await prisma.setting.count();
   if (existing > 0) {
     console.log('Settings already exist, skipping...');
     return;
@@ -951,18 +951,18 @@ async function seedSettings() {
   ];
 
   for (const s of settings) {
-    await Setting.create({
+    await prisma.setting.create({ data: {
         key: s.key,
         value: s.value,
         type: s.type,
         group: s.group,
-  });
+  } });
   }
   console.log('✅ Settings created');
 }
 
 async function seedCategories() {
-  const existing = await Category.countDocuments();
+  const existing = await prisma.category.count();
   if (existing > 0) {
     console.log('Categories already exist, skipping...');
     return;
@@ -1008,22 +1008,22 @@ async function seedCategories() {
   ];
 
   for (const cat of categories) {
-    await Category.create(cat);
+    await prisma.category.create({ data: cat });
   }
   console.log('✅ Categories created');
 }
 
 async function seedSubcategories() {
-  const existing = await Subcategory.countDocuments();
+  const existing = await prisma.subcategory.count();
   if (existing > 0) {
     console.log('Subcategories already exist, skipping...');
     return;
   }
 
-  const academicCategory = await Category.findOne({ slug: 'academic-curriculum' }).lean();
-  const admissionCategory = await Category.findOne({ slug: 'admission-test-preparation' }).lean();
-  const jobCategory = await Category.findOne({ slug: 'job-preparation' }).lean();
-  const resourcesCategory = await Category.findOne({ slug: 'free-resources-library' }).lean();
+  const academicCategory = await prisma.category.findFirst({ where: { slug: 'academic-curriculum' } });
+  const admissionCategory = await prisma.category.findFirst({ where: { slug: 'admission-test-preparation' } });
+  const jobCategory = await prisma.category.findFirst({ where: { slug: 'job-preparation' } });
+  const resourcesCategory = await prisma.category.findFirst({ where: { slug: 'free-resources-library' } });
 
   if (!academicCategory || !admissionCategory || !jobCategory || !resourcesCategory) {
     console.log('Categories not found, skipping subcategories...');
@@ -1033,21 +1033,21 @@ async function seedSubcategories() {
   const subcategories = [
     // Academic subcategories
     {
-      categoryId: academicCategory._id,
+      categoryId: academicCategory.id,
       name: 'Primary Education',
       description: 'Class 1 to 5',
       order: 1,
       isActive: true,
     },
     {
-      categoryId: academicCategory._id,
+      categoryId: academicCategory.id,
       name: 'Secondary Education',
       description: 'Class 6 to 10',
       order: 2,
       isActive: true,
     },
     {
-      categoryId: academicCategory._id,
+      categoryId: academicCategory.id,
       name: 'Higher Secondary Education',
       description: 'Class 11 to 12',
       order: 3,
@@ -1055,21 +1055,21 @@ async function seedSubcategories() {
     },
     // Admission subcategories
     {
-      categoryId: admissionCategory._id,
+      categoryId: admissionCategory.id,
       name: 'University Admission',
       description: 'General university admission preparation',
       order: 1,
       isActive: true,
     },
     {
-      categoryId: admissionCategory._id,
+      categoryId: admissionCategory.id,
       name: 'Engineering Admission',
       description: 'BUET, RUET, KUET, CUET-এর প্রস্তুতি',
       order: 2,
       isActive: true,
     },
     {
-      categoryId: admissionCategory._id,
+      categoryId: admissionCategory.id,
       name: 'Medical Admission',
       description: 'Medical college admission preparation',
       order: 3,
@@ -1077,21 +1077,21 @@ async function seedSubcategories() {
     },
     // Job subcategories
     {
-      categoryId: jobCategory._id,
+      categoryId: jobCategory.id,
       name: 'BCS Preparation',
       description: 'বিসিএস প্রিলিমিনারি ও লিখিত পরীক্ষার কোর্স',
       order: 1,
       isActive: true,
     },
     {
-      categoryId: jobCategory._id,
+      categoryId: jobCategory.id,
       name: 'Bank Job',
       description: 'সরকারি ও বেসরকারি ব্যাংকের চাকরি প্রস্তুতি',
       order: 2,
       isActive: true,
     },
     {
-      categoryId: jobCategory._id,
+      categoryId: jobCategory.id,
       name: 'Primary & NTRCA',
       description: 'প্রাথমিক শিক্ষক নিয়োগ এবং শিক্ষক নিবন্ধন পরীক্ষা',
       order: 3,
@@ -1099,21 +1099,21 @@ async function seedSubcategories() {
     },
     // Resources subcategories
     {
-      categoryId: resourcesCategory._id,
+      categoryId: resourcesCategory.id,
       name: 'E-Books & Notes',
       description: 'ক্লাসের অধ্যায়ভিত্তিক হ্যান্ডনোট বা সাজেশন',
       order: 1,
       isActive: true,
     },
     {
-      categoryId: resourcesCategory._id,
+      categoryId: resourcesCategory.id,
       name: 'Question Bank',
       description: 'বিগত বছরের বোর্ড পরীক্ষা ও ভর্তি পরীক্ষার প্রশ্ন ও সমাধান',
       order: 2,
       isActive: true,
     },
     {
-      categoryId: resourcesCategory._id,
+      categoryId: resourcesCategory.id,
       name: 'Educational Blogs',
       description: 'পড়াশোনার টিপস, ক্যারিয়ার গাইডলাইন এবং অনুপ্রেরণামূলক লেখা',
       order: 3,
@@ -1122,15 +1122,14 @@ async function seedSubcategories() {
   ];
 
   for (const sub of subcategories) {
-    await Subcategory.create(sub);
+    await prisma.subcategory.create({ data: sub });
   }
   console.log('✅ Subcategories created');
 }
 
 export async function seedDatabase() {
   console.log('🌱 Starting database seeding...');
-  await connectDB();
-
+  
   try {
     await seedCategories();
     await seedSubcategories();

@@ -1,24 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB, Class, Subject, toDoc } from '@/lib/db';
+import { prisma, toDoc } from '@/lib/db';
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB();
     const { id } = await params;
     const { searchParams } = new URL(request.url);
     const includeSubjects = searchParams.get('include') === 'subjects';
 
-    const classItem = await Class.findById(id).lean();
+    const classItem = await prisma.class.findUnique({
+      where: { id },
+      ...(includeSubjects
+        ? { include: { subjects: { orderBy: { order: 'asc' } } } }
+        : {}),
+    });
     if (!classItem) {
       return NextResponse.json({ error: 'Class not found' }, { status: 404 });
-    }
-
-    if (includeSubjects) {
-      const subjects = await Subject.find({ classId: id }).sort({ order: 1 }).lean();
-      return NextResponse.json(toDoc({ ...classItem, subjects }));
     }
 
     return NextResponse.json(toDoc(classItem));
@@ -33,7 +32,6 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB();
     const { id } = await params;
     const body = await request.json();
     const { id: _, createdAt, updatedAt, subjects, ...updateData } = body;
@@ -50,7 +48,7 @@ export async function PUT(
     if ('categoryId' in updateData) data.categoryId = updateData.categoryId || null;
     if ('subcategoryId' in updateData) data.subcategoryId = updateData.subcategoryId || null;
 
-    const updatedClass = await Class.findByIdAndUpdate(id, data, { new: true }).lean();
+    const updatedClass = await prisma.class.update({ where: { id }, data: data as any });
     return NextResponse.json(toDoc(updatedClass));
   } catch (error) {
     console.error('Error updating class:', error);
@@ -63,9 +61,8 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB();
     const { id } = await params;
-    await Class.findByIdAndDelete(id);
+    await prisma.class.delete({ where: { id } });
     return NextResponse.json({ message: 'Class deleted successfully' });
   } catch (error) {
     console.error('Error deleting class:', error);

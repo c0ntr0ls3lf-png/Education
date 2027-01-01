@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB, CreativeQuestion, toDoc } from '@/lib/db';
+import { prisma, toDoc } from '@/lib/db';
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB();
     const { id } = await params;
-    const question = await CreativeQuestion.findById(id).lean();
+    const question = await prisma.creativeQuestion.findUnique({ where: { id } });
     if (!question) {
       return NextResponse.json({ error: 'Creative question not found' }, { status: 404 });
     }
@@ -24,7 +23,6 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB();
     const { id } = await params;
     const body = await request.json();
 
@@ -84,13 +82,29 @@ export async function PUT(
       }
     }
     
-    if (!finalExamYear) {
-      body.exam_year = new Date().getFullYear();
-    } else {
-      body.exam_year = finalExamYear;
-    }
+    const exam_year = finalExamYear ?? new Date().getFullYear();
 
-    const updated = await CreativeQuestion.findByIdAndUpdate(id, body, { new: true, strict: false }).lean();
+    const {
+      id: _id,
+      createdAt,
+      updatedAt,
+      chapter,
+      boardName: _bn,
+      board: _b,
+      questionYear: _qy,
+      year: _y,
+      schoolName: _sn,
+      tips: _t,
+      ...rest
+    } = body;
+
+    const updated = await prisma.creativeQuestion.update({
+      where: { id },
+      data: {
+        ...rest,
+        exam_year,
+      },
+    });
     return NextResponse.json(toDoc(updated));
   } catch (error) {
     console.error('Error updating creative question:', error);
@@ -103,9 +117,8 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB();
     const { id } = await params;
-    await CreativeQuestion.findByIdAndDelete(id);
+    await prisma.creativeQuestion.delete({ where: { id } });
     return NextResponse.json({ message: 'Creative question deleted successfully' });
   } catch (error) {
     console.error('Error deleting creative question:', error);

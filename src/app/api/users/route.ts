@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB, User, toDoc } from '@/lib/db';
+import { prisma, toDoc } from '@/lib/db';
 import { requireAdmin } from '@/lib/api-auth';
 import { createHash } from 'crypto';
 
@@ -12,7 +12,6 @@ export async function GET(request: NextRequest) {
     const authResult = await requireAdmin(request);
     if (authResult instanceof NextResponse) return authResult;
 
-    await connectDB();
     const { searchParams } = new URL(request.url);
     const role = searchParams.get('role');
     const classId = searchParams.get('classId');
@@ -21,9 +20,30 @@ export async function GET(request: NextRequest) {
     const where: Record<string, unknown> = {};
     if (role && role !== 'all') where.role = role;
     if (classId && classId !== 'all') where.classId = classId;
-    if (userId) where._id = userId;
+    if (userId) where.id = userId;
 
-    const users = await User.find(where).select('-password').sort({ createdAt: -1 }).lean();
+    const users = await prisma.user.findMany({
+      where: where as any,
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        image: true,
+        role: true,
+        emailVerified: true,
+        provider: true,
+        providerId: true,
+        bio: true,
+        phone: true,
+        classId: true,
+        selectedCategoryId: true,
+        username: true,
+        isProfileComplete: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
     return NextResponse.json(toDoc(users));
   } catch (error) {
     console.error('Error fetching users:', error);
@@ -33,7 +53,6 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    await connectDB();
     const body = await request.json();
     const { name, email, password, phone, role, classId, selectedCategoryId } = body;
 
@@ -41,29 +60,31 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Email is required' }, { status: 400 });
     }
 
-    const existingUser = await User.findOne({ email }).lean();
+    const existingUser = await prisma.user.findUnique({ where: { email } });
     if (existingUser) {
       return NextResponse.json({ error: 'An account with this email already exists' }, { status: 409 });
     }
 
     const hashedPassword = password ? hashPassword(password) : null;
 
-    const user = await User.create({
-      email,
-      name: name || null,
-      password: hashedPassword,
-      phone: phone || null,
-      role: role || 'student',
-      classId: classId || null,
-      selectedCategoryId: selectedCategoryId || null,
-      isProfileComplete: true,
-      provider: 'credentials',
-      emailVerified: false,
+    const user = await prisma.user.create({
+      data: {
+        email,
+        name: name || null,
+        password: hashedPassword,
+        phone: phone || null,
+        role: role || 'student',
+        classId: classId || null,
+        selectedCategoryId: selectedCategoryId || null,
+        isProfileComplete: true,
+        provider: 'credentials',
+        emailVerified: false,
+      },
     });
 
-    const userObj = user.toObject();
+    const userObj = toDoc(user) as Record<string, unknown>;
     delete userObj.password;
-    return NextResponse.json(toDoc(userObj), { status: 201 });
+    return NextResponse.json(userObj, { status: 201 });
   } catch (error) {
     console.error('Error creating user:', error);
     return NextResponse.json({ error: 'Failed to create user' }, { status: 500 });

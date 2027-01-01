@@ -387,9 +387,9 @@ export default function CreativeTab({ creativeQuestions, isAdmin, onEdit }: Crea
           return (
             <Card
               key={question.id}
-              className={`border ${config.border} bg-card shadow-sm overflow-hidden`}
+              className="border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-emerald-300 dark:hover:border-emerald-700/70 transition-colors rounded-xl shadow-xs overflow-hidden py-0 gap-0"
             >
-              <CardContent className="p-3 space-y-3">
+              <CardContent className="p-3.5 space-y-2.5">
                 {/* Main Question Stem Row — Stimulus / Scenario */}
                 <div
                   className="flex items-start gap-2 select-none px-2 py-1 -mx-2 -my-1 rounded-lg transition-colors"

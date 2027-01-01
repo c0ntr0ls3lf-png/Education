@@ -378,3 +378,30 @@ html {
   color: var(--color-emerald-400);
 }
 
+@media print {
+  .no-print,
+  header,
+  aside,
+  nav,
+  footer {
+    display: none !important;
+  }
+
+  body,
+  main {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  #exam-paper-sheet {
+    width: 100% !important;
+    max-width: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
+

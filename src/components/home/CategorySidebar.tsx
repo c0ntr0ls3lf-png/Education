@@ -1,9 +1,10 @@
 'use client'
 
+import Link from 'next/link'
 import {
   GraduationCap, Briefcase, Library, University,
   BookOpen, Users, Award, Sparkles,
-  ChevronDown, ChevronUp, Loader2,
+  ChevronDown, ChevronUp, Loader2, FileText, ArrowRight,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 
@@ -196,6 +197,32 @@ export default function CategorySidebar({
           </div>
         )
       })}
+
+      {/* ── Teacher Corner ── */}
+      <div className="pt-4 space-y-3">
+        <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-1">
+          Teacher Corner
+        </h3>
+        <Link
+          href="/make-question"
+          className="group block rounded-xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20 overflow-hidden transition-all duration-200 shadow-xs"
+        >
+          <div className="px-4 py-3.5 flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 flex items-center justify-center shrink-0">
+              <FileText className="h-4 w-4 text-white" />
+            </div>
+            <div className="flex-1 text-left min-w-0">
+              <h4 className="font-semibold text-sm text-gray-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                Make Question
+              </h4>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                ডাটাবেজ থেকে পরীক্ষার প্রশ্নপত্র তৈরি ও প্রিন্ট করুন
+              </p>
+            </div>
+            <ArrowRight className="h-4 w-4 text-gray-400 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition-all shrink-0" />
+          </div>
+        </Link>
+      </div>
     </div>
   )
 }

@@ -657,6 +657,9 @@ export default function AdminPage() {
     }
 
     if (activeView === 'subjects') {
+      const partsArr = Array.isArray(sanitizedData.partsList)
+        ? sanitizedData.partsList.map((p: string) => p.trim()).filter(Boolean)
+        : []
       return {
         categoryId: sanitizedData.categoryId || null,
         subcategoryId: sanitizedData.subcategoryId || null,
@@ -668,10 +671,14 @@ export default function AdminPage() {
         color: sanitizedData.color,
         order: sanitizedData.order ?? 0,
         isActive: sanitizedData.isActive !== false,
+        parts: partsArr.length > 0 ? JSON.stringify(partsArr) : null,
       }
     }
 
     if (activeView === 'chapters') {
+      const secArr = Array.isArray(sanitizedData.sectionsList)
+        ? sanitizedData.sectionsList.map((s: string) => s.trim()).filter(Boolean)
+        : []
       return {
         categoryId: sanitizedData.categoryId || null,
         subcategoryId: sanitizedData.subcategoryId || null,
@@ -684,6 +691,8 @@ export default function AdminPage() {
         color: sanitizedData.color,
         order: sanitizedData.order ?? 0,
         isActive: sanitizedData.isActive !== false,
+        part: sanitizedData.part || null,
+        sections: secArr.length > 0 ? JSON.stringify(secArr) : null,
       }
     }
 
@@ -1089,6 +1098,18 @@ export default function AdminPage() {
     if (activeView === 'main-categories') {
       const { subcategories, ...rest } = initialFormData
       initialFormData = rest
+    }
+    if (activeView === 'subjects') {
+      let parsedParts: string[] = []
+      if (item.parts) {
+        try {
+          const p = JSON.parse(item.parts)
+          if (Array.isArray(p)) parsedParts = p.map(String)
+        } catch {
+          parsedParts = String(item.parts).split(',').map((s: string) => s.trim()).filter(Boolean)
+        }
+      }
+      initialFormData.partsList = parsedParts
     }
     if (item.subjectId) {
       const curSubject = subjects.find(s => s.id === item.subjectId)
@@ -1628,6 +1649,16 @@ export default function AdminPage() {
                     <div className="flex items-center gap-2">
                       {sub.icon && <span>{sub.icon}</span>}
                       <span>{sub.name}</span>
+                      {(sub as any).parts && (() => {
+                        try {
+                          const p = JSON.parse((sub as any).parts)
+                          return Array.isArray(p) && p.length >= 2 ? (
+                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-emerald-500/40 text-emerald-600 dark:text-emerald-400">
+                              {p.length} Parts
+                            </Badge>
+                          ) : null
+                        } catch { return null }
+                      })()}
                       {sub.color && <div className="h-3 w-3 rounded-full" style={{ backgroundColor: sub.color }} />}
                     </div>
                   </TableCell>
@@ -2750,6 +2781,64 @@ export default function AdminPage() {
                 <Label>Active</Label>
               </div>
             </div>
+            <div className="space-y-2 rounded-lg border p-3 bg-muted/20">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <Label className="text-sm font-medium">Subject Parts (Split Card on Hover)</Label>
+                  <p className="text-xs text-muted-foreground">যেমন: 1st Part ও 2nd Part — কার্ডে মাউস নিলে ভাগ হয়ে দেখাবে</p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setFormData(f => ({ ...f, partsList: ['1st Part', '2nd Part'] }))}
+                >
+                  + 1st &amp; 2nd Part
+                </Button>
+              </div>
+              <div className="space-y-2 pt-1">
+                {(formData.partsList || []).map((partVal: string, idx: number) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground w-12 shrink-0">Part {idx + 1}</span>
+                    <Input
+                      value={partVal}
+                      placeholder={idx === 0 ? 'e.g. 1st Part' : 'e.g. 2nd Part'}
+                      onChange={e => {
+                        const next = [...(formData.partsList || [])]
+                        next[idx] = e.target.value
+                        setFormData(f => ({ ...f, partsList: next }))
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-destructive shrink-0"
+                      onClick={() => {
+                        const next = (formData.partsList || []).filter((_: string, i: number) => i !== idx)
+                        setFormData(f => ({ ...f, partsList: next }))
+                      }}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+                {(formData.partsList || []).length < 2 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="text-xs"
+                    onClick={() => setFormData(f => ({
+                      ...f,
+                      partsList: [...(f.partsList || []), (f.partsList || []).length === 0 ? '1st Part' : '2nd Part'],
+                    }))}
+                  >
+                    <Plus className="h-3.5 w-3.5 mr-1" /> Add Part
+                  </Button>
+                )}
+              </div>
+            </div>
           </>
         )
       case 'chapters':
@@ -2786,13 +2875,36 @@ export default function AdminPage() {
             </div>
             <div className="space-y-2">
               <Label>Subject</Label>
-              <Select value={formData.subjectId || ''} onValueChange={v => setFormData(f => ({ ...f, subjectId: v }))} disabled={!formData.classId}>
+              <Select value={formData.subjectId || ''} onValueChange={v => setFormData(f => ({ ...f, subjectId: v, part: '' }))} disabled={!formData.classId}>
                 <SelectTrigger><SelectValue placeholder={formData.classId ? "Select subject" : "Select class first"} /></SelectTrigger>
                 <SelectContent>
                   {subjects.filter(s => s.classId === formData.classId).map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
+            {(() => {
+              const selSub = subjects.find(s => s.id === formData.subjectId) as any
+              let subParts: string[] = []
+              if (selSub?.parts) {
+                try {
+                  const p = JSON.parse(selSub.parts)
+                  if (Array.isArray(p)) subParts = p.map(String).filter(Boolean)
+                } catch {}
+              }
+              if (subParts.length === 0) return null
+              return (
+                <div className="space-y-2">
+                  <Label>Subject Part (যেমন: 1st Part / 2nd Part)</Label>
+                  <Select value={formData.part || '__none__'} onValueChange={v => setFormData(f => ({ ...f, part: v === '__none__' ? '' : v }))}>
+                    <SelectTrigger><SelectValue placeholder="Select part (optional)" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">All / None</SelectItem>
+                      {subParts.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )
+            })()}
             <div className="space-y-2"><Label>Name</Label><Input value={formData.name || ''} onChange={e => setFormData(f => ({ ...f, name: e.target.value }))} /></div>
             <div className="space-y-2"><Label>Slug</Label><Input value={formData.slug || ''} onChange={e => setFormData(f => ({ ...f, slug: e.target.value }))} /></div>
             <div className="space-y-2"><Label>Description</Label><Textarea value={formData.description || ''} onChange={e => setFormData(f => ({ ...f, description: e.target.value }))} rows={2} /></div>
@@ -2808,6 +2920,62 @@ export default function AdminPage() {
               <div className="space-y-2 flex items-center gap-2 pt-6">
                 <Switch checked={formData.isActive !== false} onCheckedChange={v => setFormData(f => ({ ...f, isActive: v }))} />
                 <Label>Active</Label>
+              </div>
+            </div>
+            <div className="space-y-2 rounded-lg border p-3 bg-muted/20">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <Label className="text-sm font-medium">Main Book Sub-Tabs / Sections</Label>
+                  <p className="text-xs text-muted-foreground">যেমন: 3.1, 3.2, 3.3, 3.4, 3.5 — Main Book ট্যাবে ক্লিক করলে নিচে এই ট্যাবগুলো দেখাবে</p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setFormData(f => ({ ...f, sectionsList: ['3.1', '3.2', '3.3', '3.4', '3.5'] }))}
+                >
+                  + 3.1–3.5
+                </Button>
+              </div>
+              <div className="space-y-2 pt-1">
+                {(formData.sectionsList || []).map((secVal: string, idx: number) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground w-12 shrink-0">Tab {idx + 1}</span>
+                    <Input
+                      value={secVal}
+                      placeholder={`e.g. 3.${idx + 1}`}
+                      onChange={e => {
+                        const next = [...(formData.sectionsList || [])]
+                        next[idx] = e.target.value
+                        setFormData(f => ({ ...f, sectionsList: next }))
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-destructive shrink-0"
+                      onClick={() => {
+                        const next = (formData.sectionsList || []).filter((_: string, i: number) => i !== idx)
+                        setFormData(f => ({ ...f, sectionsList: next }))
+                      }}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="text-xs"
+                  onClick={() => setFormData(f => ({
+                    ...f,
+                    sectionsList: [...(formData.sectionsList || []), ''],
+                  }))}
+                >
+                  <Plus className="h-3.5 w-3.5 mr-1" /> Add Sub-Tab
+                </Button>
               </div>
             </div>
           </>
@@ -3426,7 +3594,7 @@ export default function AdminPage() {
       )}
 
       {/* Sidebar */}
-      <aside className={`fixed lg:static inset-y-0 left-0 z-50 w-64 bg-gradient-to-b from-emerald-900 to-emerald-950 text-white transform transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'} flex flex-col`}>
+      <aside className={`fixed lg:static inset-y-0 left-0 z-40 lg:z-auto w-64 shrink-0 bg-gradient-to-b from-emerald-900 to-emerald-950 text-white transform transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'} flex flex-col`}>
         {/* Logo */}
         <div className="flex items-center gap-3 px-4 py-5 border-b border-emerald-800/50">
           <div className="h-9 w-9 rounded-lg bg-white/10 flex items-center justify-center">
@@ -3575,7 +3743,7 @@ export default function AdminPage() {
 
       {/* MCQ Editor Dialog */}
       <Dialog open={mcqEditorOpen} onOpenChange={setMcqEditorOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="w-[95vw] sm:max-w-5xl max-h-[90vh] overflow-y-auto">
           <DialogTitle className="sr-only">MCQ Question Editor</DialogTitle>
           <McqEditor
             initialData={mcqEditing ? {
@@ -3613,7 +3781,7 @@ export default function AdminPage() {
 
       {/* Creative Question Editor Dialog */}
       <Dialog open={cqEditorOpen} onOpenChange={setCqEditorOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="w-[95vw] sm:max-w-5xl max-h-[90vh] overflow-y-auto">
           <DialogTitle className="sr-only">Creative Question Editor</DialogTitle>
           <CreativeEditor
             initialData={cqEditing ? (() => {
@@ -3658,11 +3826,12 @@ export default function AdminPage() {
 
       {/* Main Book Q&A (Explanation) Editor Dialog */}
       <Dialog open={explanationEditorOpen} onOpenChange={setExplanationEditorOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="w-[95vw] sm:max-w-5xl max-h-[90vh] overflow-y-auto">
           <DialogTitle className="sr-only">Main Book Q&A Editor</DialogTitle>
           <ExplanationEditor
             initialData={explanationEditing ? {
               type: (explanationEditing as any).type || 'single',
+              section: (explanationEditing as any).section || '',
               question: explanationEditing.question,
               solution: explanationEditing.solution || '',
               videoUrl: explanationEditing.videoUrl || '',
@@ -3672,6 +3841,14 @@ export default function AdminPage() {
               subQuestions: (explanationEditing as any).subQuestions || '[]',
             } : undefined}
             chapterId={explanationEditing?.chapterId || filterChapterId || ''}
+            chapterSections={(() => {
+              const chObj = chapters.find(c => c.id === (explanationEditing?.chapterId || filterChapterId)) as any
+              if (!chObj?.sections) return []
+              try {
+                const parsed = JSON.parse(chObj.sections)
+                return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : []
+              } catch { return [] }
+            })()}
             onSave={handleExplanationSave}
             onDelete={explanationEditing?.id ? handleExplanationDelete : undefined}
             onCancel={() => { setExplanationEditorOpen(false); setExplanationEditing(null) }}

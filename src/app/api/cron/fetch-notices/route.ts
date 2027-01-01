@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import Parser from 'rss-parser'
-import { connectDB, Notice, toDoc } from '@/lib/db'
+import { prisma } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
 
@@ -59,8 +59,6 @@ function getNoticeCategory(title: string, content: string): 'academic' | 'exam' 
 
 export async function GET() {
   try {
-    await connectDB()
-
     console.log('📡 Fetching RSS feed from Prothom Alo...')
     const feed = await parser.parseURL('https://www.prothomalo.com/stories.rss')
     console.log(`✅ Fetched ${feed.items.length} items.`)
@@ -86,7 +84,7 @@ export async function GET() {
       }
       const slug = `${baseSlug}-${Date.now().toString().slice(-4)}`
 
-      const existing = await Notice.findOne({ title })
+      const existing = await prisma.notice.findFirst({ where: { title } })
       if (existing) continue
 
       const rawContent = item.content || item.contentSnippet || ''
@@ -99,14 +97,16 @@ export async function GET() {
                           title.includes('রুটিন') ||
                           title.includes('আহ্বান')
 
-      await Notice.create({
-        title,
-        slug,
-        content,
-        category,
-        isImportant,
-        isActive: true,
-        createdAt: new Date(item.pubDate || new Date()),
+      await prisma.notice.create({
+        data: {
+          title,
+          slug,
+          content,
+          category,
+          isImportant,
+          isActive: true,
+          createdAt: new Date(item.pubDate || new Date()),
+        },
       })
       newCount++
     }

@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server';
-import { connectDB, Class, Subject, Chapter, Explanation, CreativeQuestion, McqQuestion, User, Exam, ExamAttempt, Testimonial, FAQ } from '@/lib/db';
+import { prisma } from '@/lib/db';
 
 export async function GET() {
   try {
-    await connectDB();
     const [
       totalClasses,
       totalSubjects,
@@ -17,17 +16,17 @@ export async function GET() {
       totalTestimonials,
       totalFaqs,
     ] = await Promise.all([
-      Class.countDocuments({ isActive: true }),
-      Subject.countDocuments({ isActive: true }),
-      Chapter.countDocuments({ isActive: true }),
-      Explanation.countDocuments({ isActive: true }),
-      CreativeQuestion.countDocuments({ isActive: true }),
-      McqQuestion.countDocuments({ isActive: true }),
-      User.countDocuments(),
-      Exam.countDocuments({ isActive: true }),
-      ExamAttempt.countDocuments(),
-      Testimonial.countDocuments({ isActive: true }),
-      FAQ.countDocuments({ isActive: true }),
+      prisma.class.count({ where: { isActive: true } }),
+      prisma.subject.count({ where: { isActive: true } }),
+      prisma.chapter.count({ where: { isActive: true } }),
+      prisma.explanation.count({ where: { isActive: true } }),
+      prisma.creativeQuestion.count({ where: { isActive: true } }),
+      prisma.mcqQuestion.count({ where: { isActive: true } }),
+      prisma.user.count(),
+      prisma.exam.count({ where: { isActive: true } }),
+      prisma.examAttempt.count(),
+      prisma.testimonial.count({ where: { isActive: true } }),
+      prisma.fAQ.count({ where: { isActive: true } }),
     ]);
 
     const totalQuestions = totalExplanations + totalCreativeQuestions + totalMcqQuestions;

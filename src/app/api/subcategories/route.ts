@@ -1,20 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { connectDB, Subcategory, toDoc } from '@/lib/db'
+import { prisma, toDoc } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
 
 // GET all subcategories
 export async function GET(request: NextRequest) {
   try {
-    await connectDB()
-
     const { searchParams } = new URL(request.url)
     const categoryId = searchParams.get('categoryId')
     const all = searchParams.get('all') === 'true'
 
-    const query: Record<string, unknown> = all ? {} : { isActive: true }
-    if (categoryId) query.categoryId = categoryId
-    const subcategories = await Subcategory.find(query).sort({ order: 1 }).lean()
+    const where: Record<string, unknown> = all ? {} : { isActive: true }
+    if (categoryId) where.categoryId = categoryId
+    const subcategories = await prisma.subcategory.findMany({
+      where: where as any,
+      orderBy: { order: 'asc' },
+    })
 
     return NextResponse.json(toDoc(subcategories))
   } catch (error) {
@@ -26,7 +27,6 @@ export async function GET(request: NextRequest) {
 // POST create new subcategory
 export async function POST(request: NextRequest) {
   try {
-    await connectDB()
     const body = await request.json()
     const { categoryId, name, description, order, isActive } = body
 
@@ -34,15 +34,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Main category and name are required' }, { status: 400 })
     }
 
-    const subcategory = await Subcategory.create({
-      categoryId,
-      name: name.trim(),
-      description: description?.trim() || '',
-      order: order ?? 0,
-      isActive: isActive ?? true,
+    const subcategory = await prisma.subcategory.create({
+      data: {
+        categoryId,
+        name: name.trim(),
+        description: description?.trim() || '',
+        order: order ?? 0,
+        isActive: isActive ?? true,
+      },
     })
 
-    return NextResponse.json(toDoc(subcategory.toObject()), { status: 201 })
+    return NextResponse.json(toDoc(subcategory), { status: 201 })
   } catch (error) {
     console.error('Error creating subcategory:', error)
     return NextResponse.json({ error: 'Failed to create subcategory' }, { status: 500 })

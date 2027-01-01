@@ -1,14 +1,15 @@
 import { NextResponse } from 'next/server'
-import { connectDB, BlogPost, toDoc } from '@/lib/db'
+import { prisma, toDoc } from '@/lib/db'
 
 export async function GET(request: Request) {
   try {
-    await connectDB()
     const { searchParams } = new URL(request.url)
     const all = searchParams.get('all') === 'true'
 
-    const filter = all ? {} : { isActive: true }
-    const posts = await BlogPost.find(filter).sort({ createdAt: -1 }).lean()
+    const posts = await prisma.blogPost.findMany({
+      where: all ? {} : { isActive: true },
+      orderBy: { createdAt: 'desc' },
+    })
     return NextResponse.json(toDoc(posts))
   } catch (error) {
     console.error('Error fetching blog posts:', error)
@@ -18,7 +19,6 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    await connectDB()
     const body = await request.json()
     const { title, content, coverImage, category, isActive } = body
 
@@ -31,16 +31,18 @@ export async function POST(request: Request) {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/(^-|-$)/g, '') + '-' + Date.now().toString().slice(-4)
 
-    const post = await BlogPost.create({
-      title: title.trim(),
-      slug,
-      content,
-      coverImage: coverImage?.trim() || null,
-      category: category?.trim() || 'General',
-      isActive: isActive !== false,
+    const post = await prisma.blogPost.create({
+      data: {
+        title: title.trim(),
+        slug,
+        content,
+        coverImage: coverImage?.trim() || null,
+        category: category?.trim() || 'General',
+        isActive: isActive !== false,
+      },
     })
 
-    return NextResponse.json(toDoc(post.toObject()))
+    return NextResponse.json(toDoc(post))
   } catch (error) {
     console.error('Error creating blog post:', error)
     return NextResponse.json({ error: 'Failed to create blog post' }, { status: 500 })

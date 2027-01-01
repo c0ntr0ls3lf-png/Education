@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB, McqQuestion, toDoc } from '@/lib/db';
-import { buildQuestionFilters, buildSortPipeline, normalizeQuestionMetadata } from '@/lib/query-helpers';
+import { prisma, toDoc } from '@/lib/db';
+import { buildQuestionFilters, sortQuestionsByPriority, normalizeQuestionMetadata } from '@/lib/query-helpers';
 
 export async function GET(request: NextRequest) {
   try {
-    await connectDB();
     const { searchParams } = new URL(request.url);
-    
+
     const where = buildQuestionFilters({
       chapterId: searchParams.get('chapterId'),
       difficulty: searchParams.get('difficulty'),
@@ -14,13 +13,11 @@ export async function GET(request: NextRequest) {
       year: searchParams.get('year'),
     });
 
-    const pipeline = [
-      { $match: where },
-      ...buildSortPipeline(),
-      { $sort: { createdAt: 1 } },
-    ];
-    
-    const mcqQuestions = await McqQuestion.aggregate(pipeline as any);
+    const rawMcqs = await prisma.mcqQuestion.findMany({
+      where: where as any,
+      orderBy: { createdAt: 'asc' },
+    });
+    const mcqQuestions = sortQuestionsByPriority(rawMcqs);
     return NextResponse.json(toDoc(mcqQuestions));
   } catch (error) {
     console.error('Error fetching MCQ questions:', error);
@@ -30,13 +27,11 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    await connectDB();
     const body = await request.json();
     const {
       chapterId, question, optionA, optionB, optionC, optionD, options, correctAnswer,
       explanation, videoUrl, marks, difficulty, tags, order, isActive,
-      // Metadata fields
-      mcqType, year, board, schoolName, boardName, questionYear, board_name, exam_year, sourceType,
+      mcqType, year, board, boardName, questionYear, board_name, exam_year, sourceType,
       stem, subMcqs, statements, correctCombination, tips,
     } = body;
 
@@ -85,23 +80,22 @@ export async function POST(request: NextRequest) {
     const metadata = normalizeQuestionMetadata({ board, boardName, board_name, year, questionYear, exam_year, sourceType });
 
     const createData = {
-      chapterId, question: resolvedQuestion,
+      chapterId,
+      question: resolvedQuestion,
       optionA: finalOptionA,
       optionB: finalOptionB,
       optionC: finalOptionC,
       optionD: finalOptionD,
       options: finalOptions,
-      correctAnswer, explanation, videoUrl,
+      correctAnswer: correctAnswer || 'A',
+      explanation,
+      videoUrl,
       marks: marks ?? 1,
       difficulty: difficulty ?? 'medium',
       tags,
       order: order ?? 0,
       isActive: isActive ?? true,
-      // Metadata fields
       mcqType: mcqType ?? 'single',
-      year: year || null,
-      board: board || null,
-      schoolName: schoolName || null,
       ...metadata,
       stem: stem || null,
       subMcqs: subMcqs || null,
@@ -109,11 +103,10 @@ export async function POST(request: NextRequest) {
       correctCombination: correctCombination || null,
       tips: tips || null,
     };
-    console.log('Creating MCQ with data:', JSON.stringify(createData, null, 2));
 
-    const newMcq = await (McqQuestion as any).create(createData, { strict: false });
+    const newMcq = await prisma.mcqQuestion.create({ data: createData });
 
-    return NextResponse.json(toDoc(newMcq.toObject()), { status: 201 });
+    return NextResponse.json(toDoc(newMcq), { status: 201 });
   } catch (error) {
     console.error('Error creating MCQ question:', error);
     const errorMessage = error instanceof Error ? error.message : String(error);

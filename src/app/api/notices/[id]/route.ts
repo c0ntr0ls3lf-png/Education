@@ -1,14 +1,13 @@
 import { NextResponse } from 'next/server'
-import { connectDB, Notice, toDoc } from '@/lib/db'
+import { prisma, toDoc } from '@/lib/db'
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB()
     const { id } = await params
-    const notice = await Notice.findById(id).lean()
+    const notice = await prisma.notice.findUnique({ where: { id } })
 
     if (!notice) {
       return NextResponse.json({ error: 'Notice not found' }, { status: 404 })
@@ -26,7 +25,6 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB()
     const { id } = await params
     const body = await request.json()
     const { title, content, category, isImportant, isActive } = body
@@ -35,17 +33,18 @@ export async function PUT(
       return NextResponse.json({ error: 'Title, content, and category are required' }, { status: 400 })
     }
 
-    const updated = await Notice.findByIdAndUpdate(
-      id,
-      {
-        title: title.trim(),
-        content,
-        category,
-        isImportant: isImportant === true,
-        isActive: isActive !== false,
-      },
-      { new: true }
-    ).lean()
+    const updated = await prisma.notice
+      .update({
+        where: { id },
+        data: {
+          title: title.trim(),
+          content,
+          category,
+          isImportant: isImportant === true,
+          isActive: isActive !== false,
+        },
+      })
+      .catch(() => null)
 
     if (!updated) {
       return NextResponse.json({ error: 'Notice not found' }, { status: 404 })
@@ -63,9 +62,8 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB()
     const { id } = await params
-    const deleted = await Notice.findByIdAndDelete(id)
+    const deleted = await prisma.notice.delete({ where: { id } }).catch(() => null)
 
     if (!deleted) {
       return NextResponse.json({ error: 'Notice not found' }, { status: 404 })

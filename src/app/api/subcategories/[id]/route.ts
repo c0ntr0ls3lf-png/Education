@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { connectDB, Subcategory, toDoc } from '@/lib/db'
+import { prisma, toDoc } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,12 +19,11 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB()
     const { id } = await params
     const body = await request.json()
     const data = pickSubcategoryFields(body)
 
-    const subcategory = await Subcategory.findByIdAndUpdate(id, data, { new: true }).lean()
+    const subcategory = await prisma.subcategory.update({ where: { id }, data: data as any }).catch(() => null)
     if (!subcategory) {
       return NextResponse.json({ error: 'Subcategory not found' }, { status: 404 })
     }
@@ -42,10 +41,9 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB()
     const { id } = await params
 
-    const subcategory = await Subcategory.findByIdAndDelete(id).lean()
+    const subcategory = await prisma.subcategory.delete({ where: { id } }).catch(() => null)
     if (!subcategory) {
       return NextResponse.json({ error: 'Subcategory not found' }, { status: 404 })
     }

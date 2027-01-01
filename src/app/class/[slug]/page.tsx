@@ -19,7 +19,8 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Breadcrumbs } from '@/components/shared/Breadcrumbs'
-import { connectDB, waitForSeed, Class, Subject, Chapter, toDoc } from '@/lib/db'
+import { SubjectCard } from '@/components/class/SubjectCard'
+import { prisma, toDoc } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 60
@@ -33,7 +34,8 @@ interface SubjectItem {
   description?: string | null
   icon?: string | null
   color?: string | null
-  chapters: Array<{ id: string; name: string }>
+  parts?: string | null
+  chapters: Array<{ id: string; name: string; part?: string | null }>
 }
 
 interface ClassData {
@@ -108,39 +110,38 @@ function getSubjectGradient(slug: string): string {
 // ─── Direct DB Fetch ────────────────────────────────────
 async function fetchClassBySlug(slug: string): Promise<ClassData | null> {
   try {
-    await connectDB()
-
-    const cls = await Class.findOne({ slug, isActive: true })
-      .select('_id name slug number description icon color')
-      .lean()
+    const cls = await prisma.class.findFirst({
+      where: { slug, isActive: true },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        number: true,
+        description: true,
+        icon: true,
+        color: true,
+        subjects: {
+          where: { isActive: true },
+          orderBy: { order: 'asc' },
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            classId: true,
+            icon: true,
+            color: true,
+            parts: true,
+            chapters: {
+              where: { isActive: true },
+              select: { id: true, name: true, subjectId: true, part: true },
+            },
+          },
+        },
+      },
+    })
     if (!cls) return null
 
-    const subjects = await Subject.find({ classId: String(cls._id), isActive: true })
-      .sort({ order: 1 })
-      .select('_id name slug classId icon color')
-      .lean()
-
-    const chapters = await Chapter.find({
-      subjectId: { $in: subjects.map(s => String(s._id)) },
-      isActive: true,
-    })
-      .select('_id name subjectId')
-      .lean()
-
-    // Group chapters by subjectId
-    const chaptersBySubject = new Map<string, typeof chapters>()
-    for (const ch of chapters) {
-      const key = String(ch.subjectId)
-      if (!chaptersBySubject.has(key)) chaptersBySubject.set(key, [])
-      chaptersBySubject.get(key)!.push(ch)
-    }
-
-    const subjectsWithChapters = subjects.map(s => ({
-      ...s,
-      chapters: chaptersBySubject.get(String(s._id)) || [],
-    }))
-
-    return toDoc<ClassData>({ ...cls, subjects: subjectsWithChapters })
+    return toDoc<ClassData>(cls)
   } catch {
     return null
   }
@@ -207,46 +208,12 @@ export default async function ClassDetailPage({
               const gradient = getSubjectGradient(subject.slug)
 
               return (
-                <Link
+                <SubjectCard
                   key={subject.id}
-                  href={`/class/${classData.slug}/${subject.slug}`}
-                >
-                  <div className="group relative overflow-hidden rounded-xl shadow-md hover:shadow-xl transition-all duration-300 hover:scale-[1.02] bg-white dark:bg-gray-900 h-full">
-                    {/* Gradient Header */}
-                    <div className={`bg-gradient-to-r ${gradient} px-5 py-4 flex items-center justify-between`}>
-                      <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-lg bg-white/20 flex items-center justify-center">
-                          {renderSubjectIcon(subject.slug, 'h-5 w-5 text-white')}
-                        </div>
-                        <div>
-                          <h3 className="font-bold text-white text-lg leading-tight">
-                            {subject.name}
-                          </h3>
-                          <p className="text-white/80 text-sm mt-0.5">
-                            {subject.chapters?.length || 0} Chapters
-                          </p>
-                        </div>
-                      </div>
-                      <ArrowRight className="h-5 w-5 text-white/60 group-hover:text-white group-hover:translate-x-1 transition-all" />
-                    </div>
-
-                    {/* White Content Area */}
-                    <div className="px-5 py-4">
-                      <p className="text-gray-500 dark:text-gray-400 text-sm leading-relaxed mb-3">
-                        Explore {subject.name} chapters, lessons, and study materials
-                      </p>
-                      <div className="flex items-center gap-4 text-xs">
-                        <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
-                          <BookOpen className="h-3.5 w-3.5" />
-                          {subject.chapters?.length || 0} Chapters
-                        </span>
-                        <Badge className="bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400 border-0 text-xs px-2 py-0.5 hover:bg-orange-100">
-                          Free
-                        </Badge>
-                      </div>
-                    </div>
-                  </div>
-                </Link>
+                  classSlug={classData.slug}
+                  subject={subject}
+                  gradient={gradient}
+                />
               )
             })}
           </div>

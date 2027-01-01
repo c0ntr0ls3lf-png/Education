@@ -18,6 +18,9 @@ interface Explanation {
   videoUrl?: string | null
   difficulty: string
   order: number
+  type?: 'single' | 'group' | 'mcq' | null
+  section?: string | null
+  subQuestions?: string | null
 }
 
 interface CreativeQuestion {
@@ -64,6 +67,7 @@ interface ChapterContentClientProps {
   mcqPdfUrl?: string | null
   cqPdfUrl?: string | null
   chapterName?: string
+  chapterSections?: string | null
   subjectName?: string
   subjectSlug?: string
 }
@@ -91,6 +95,7 @@ export default function ChapterContentClient({
   totalCqCount, totalMcqCount,
   mainBookPdfUrl, mcqPdfUrl, cqPdfUrl,
   chapterName = '',
+  chapterSections = null,
   subjectName = 'Education',
   subjectSlug = 'math',
 }: ChapterContentClientProps) {
@@ -163,29 +168,29 @@ export default function ChapterContentClient({
   const tabShowing = isMcq ? mcqCount : creativeCount
 
   return (
-    <div className="space-y-6">
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/20 p-2.5 rounded-xl border border-muted-foreground/10">
-          <TabsList className="w-full sm:w-auto">
-            <TabsTrigger value="explanations" className="gap-1 py-1.5 text-xs flex-1 sm:flex-none">
-              <BookOpen className="h-3.5 w-3.5" />
-              Main Book
+    <div className="space-y-3 font-sans">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-3">
+        <div className="bg-gray-50 dark:bg-gray-900 p-2 rounded-2xl border border-gray-200 dark:border-gray-800">
+          <TabsList className="grid grid-cols-3 w-full h-auto bg-transparent p-0 gap-2">
+            <TabsTrigger value="explanations" className="gap-2 py-2.5 px-4 text-sm sm:text-base font-bold rounded-xl data-[state=active]:bg-white dark:data-[state=active]:bg-gray-950 data-[state=active]:text-emerald-600 dark:data-[state=active]:text-emerald-400 data-[state=active]:shadow-sm">
+              <BookOpen className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
+              <span>Main Book</span>
               {explanationCount > 0 && (
-                <span className="ml-1 h-4 min-w-[16px] inline-flex items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400 text-[9px] font-bold px-1">{explanationCount}</span>
+                <span className="h-5 min-w-[20px] inline-flex items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400 text-xs font-bold px-2">{explanationCount}</span>
               )}
             </TabsTrigger>
-            <TabsTrigger value="mcq" className="gap-1 py-1.5 text-xs flex-1 sm:flex-none">
-              <CheckSquare className="h-3.5 w-3.5" />
-              MCQ
+            <TabsTrigger value="mcq" className="gap-2 py-2.5 px-4 text-sm sm:text-base font-bold rounded-xl data-[state=active]:bg-white dark:data-[state=active]:bg-gray-950 data-[state=active]:text-emerald-600 dark:data-[state=active]:text-emerald-400 data-[state=active]:shadow-sm">
+              <CheckSquare className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
+              <span>MCQ</span>
               {mcqCount > 0 && (
-                <span className="ml-1 h-4 min-w-[16px] inline-flex items-center justify-center rounded-full bg-teal-100 dark:bg-teal-900/40 text-teal-700 dark:text-teal-400 text-[9px] font-bold px-1">{mcqCount}</span>
+                <span className="h-5 min-w-[20px] inline-flex items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400 text-xs font-bold px-2">{mcqCount}</span>
               )}
             </TabsTrigger>
-            <TabsTrigger value="creative" className="gap-1 py-1.5 text-xs flex-1 sm:flex-none">
-              <Lightbulb className="h-3.5 w-3.5" />
-              Creative
+            <TabsTrigger value="creative" className="gap-2 py-2.5 px-4 text-sm sm:text-base font-bold rounded-xl data-[state=active]:bg-white dark:data-[state=active]:bg-gray-950 data-[state=active]:text-emerald-600 dark:data-[state=active]:text-emerald-400 data-[state=active]:shadow-sm">
+              <Lightbulb className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
+              <span>Creative</span>
               {creativeCount > 0 && (
-                <span className="ml-1 h-4 min-w-[16px] inline-flex items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400 text-[9px] font-bold px-1">{creativeCount}</span>
+                <span className="h-5 min-w-[20px] inline-flex items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400 text-xs font-bold px-2">{creativeCount}</span>
               )}
             </TabsTrigger>
           </TabsList>
@@ -216,7 +221,7 @@ export default function ChapterContentClient({
           activeTab={activeTab}
         >
           <TabsContent value="explanations" className="mt-0">
-            <ExplanationTab explanations={explanations} />
+            <ExplanationTab explanations={explanations} sections={chapterSections} />
             {mainBookPdfUrl && (
               <ReadPdfButton
                 onClick={() => openPdf(mainBookPdfUrl, 'mainbook')}

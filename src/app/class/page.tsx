@@ -1,7 +1,7 @@
 import { GraduationCap } from 'lucide-react'
 import { AdBanner } from '@/components/shared/AdBanner'
 import ClassSearchClient from './ClassSearchClient'
-import { connectDB, waitForSeed, Class, Subject, toDoc } from '@/lib/db'
+import { prisma, toDoc } from '@/lib/db'
 
 // ─── Types ──────────────────────────────────────────────
 interface ClassItem {
@@ -18,31 +18,26 @@ interface ClassItem {
 // ─── Helper ─────────────────────────────────────────────
 async function fetchClasses(): Promise<ClassItem[]> {
   try {
-    await connectDB()
+    const classes = await prisma.class.findMany({
+      where: { isActive: true },
+      orderBy: { number: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        number: true,
+        description: true,
+        icon: true,
+        color: true,
+        subjects: {
+          where: { isActive: true },
+          orderBy: { order: 'asc' },
+          select: { id: true, name: true },
+        },
+      },
+    })
 
-    const classes = await Class.find({ isActive: true })
-      .sort({ number: 1 })
-      .select('_id name slug number description icon color')
-      .lean()
-    const subjects = await Subject.find({ isActive: true })
-      .sort({ order: 1 })
-      .select('_id name classId')
-      .lean()
-
-    // Group subjects by classId
-    const subjectsByClass = new Map<string, typeof subjects>()
-    for (const s of subjects) {
-      const key = String(s.classId)
-      if (!subjectsByClass.has(key)) subjectsByClass.set(key, [])
-      subjectsByClass.get(key)!.push(s)
-    }
-
-    const result = classes.map(cls => ({
-      ...cls,
-      subjects: subjectsByClass.get(String(cls._id)) || []
-    }))
-
-    return toDoc<ClassItem[]>(result)
+    return toDoc<ClassItem[]>(classes)
   } catch (err) {
     console.error('fetchClasses direct DB error:', err)
     return []

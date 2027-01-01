@@ -1,29 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  connectDB,
-  PendingChange,
-  ActivityLog,
-  Notification,
-  User,
-  Class,
-  Subject,
-  Chapter,
-  McqQuestion,
-  CreativeQuestion,
-  Explanation,
-  toDoc
-} from '@/lib/db';
-import { verifyAuthToken } from '@/lib/auth-cookie';
+import { prisma, toDoc } from '@/lib/db';
+import { getAuthUser } from '@/lib/api-auth';
 
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB();
-
-    const rawToken = request.cookies.get('eduAuthToken')?.value;
-    const authUser = rawToken ? await verifyAuthToken(rawToken) : null;
+    const authUser = await getAuthUser(request);
 
     if (!authUser || authUser.role !== 'admin') {
       return NextResponse.json({ error: 'Unauthorized. Admin role required.' }, { status: 401 });
@@ -31,13 +15,13 @@ export async function PATCH(
 
     const { id } = await params;
     const body = await request.json().catch(() => ({}));
-    const { action, note } = body; // action: 'approve' | 'reject'
+    const { action, note } = body;
 
     if (!['approve', 'reject'].includes(action)) {
       return NextResponse.json({ error: 'Invalid action. Must be "approve" or "reject".' }, { status: 400 });
     }
 
-    const pendingChange = await PendingChange.findById(id);
+    const pendingChange = await prisma.pendingChange.findUnique({ where: { id } });
     if (!pendingChange) {
       return NextResponse.json({ error: 'Pending change not found' }, { status: 404 });
     }
@@ -46,44 +30,45 @@ export async function PATCH(
       return NextResponse.json({ error: 'Change has already been processed' }, { status: 400 });
     }
 
-    // Fetch admin details
-    const adminUser = await User.findById(authUser.id).lean();
+    const adminUser = await prisma.user.findUnique({
+      where: { id: authUser.id },
+      select: { name: true },
+    });
     const adminName = adminUser?.name || authUser.email || 'Admin';
+
+    let updatedPending = pendingChange;
 
     if (action === 'approve') {
       let finalEntityId = pendingChange.entityId;
-
-      // Apply the change to the actual collection
       const type = pendingChange.entityType;
-      const data = pendingChange.data;
+      const data = (pendingChange.data || {}) as Record<string, any>;
 
       if (pendingChange.action === 'create') {
-        let createdDoc;
+        let createdDoc: { id: string } | null = null;
         switch (type) {
           case 'class':
-            createdDoc = await Class.create(data);
+            createdDoc = await prisma.class.create({ data: data as any });
             break;
           case 'subject':
-            createdDoc = await Subject.create(data);
+            createdDoc = await prisma.subject.create({ data: data as any });
             break;
           case 'chapter':
-            createdDoc = await Chapter.create(data);
+            createdDoc = await prisma.chapter.create({ data: data as any });
             break;
           case 'mcq':
-            createdDoc = await McqQuestion.create(data);
+            createdDoc = await prisma.mcqQuestion.create({ data: data as any });
             break;
           case 'cq':
-            createdDoc = await CreativeQuestion.create(data);
+            createdDoc = await prisma.creativeQuestion.create({ data: data as any });
             break;
           case 'explanation':
-            createdDoc = await Explanation.create(data);
+            createdDoc = await prisma.explanation.create({ data: data as any });
             break;
           default:
             return NextResponse.json({ error: `Unsupported entity type for creation: ${type}` }, { status: 400 });
         }
         if (createdDoc) {
-          finalEntityId = createdDoc._id.toString();
-          pendingChange.entityId = finalEntityId;
+          finalEntityId = createdDoc.id;
         }
       } else if (pendingChange.action === 'update') {
         if (!finalEntityId) {
@@ -92,28 +77,30 @@ export async function PATCH(
 
         switch (type) {
           case 'class':
-            await Class.findByIdAndUpdate(finalEntityId, data, { new: true });
+            await prisma.class.update({ where: { id: finalEntityId }, data: data as any });
             break;
           case 'subject':
-            await Subject.findByIdAndUpdate(finalEntityId, data, { new: true });
+            await prisma.subject.update({ where: { id: finalEntityId }, data: data as any });
             break;
           case 'chapter':
-            await Chapter.findByIdAndUpdate(finalEntityId, data, { new: true });
+            await prisma.chapter.update({ where: { id: finalEntityId }, data: data as any });
             break;
           case 'mcq':
-            await McqQuestion.findByIdAndUpdate(finalEntityId, data, { new: true });
+            await prisma.mcqQuestion.update({ where: { id: finalEntityId }, data: data as any });
             break;
           case 'cq':
-            await CreativeQuestion.findByIdAndUpdate(finalEntityId, data, { new: true });
+            await prisma.creativeQuestion.update({ where: { id: finalEntityId }, data: data as any });
             break;
           case 'explanation':
-            await Explanation.findByIdAndUpdate(finalEntityId, data, { new: true });
+            await prisma.explanation.update({ where: { id: finalEntityId }, data: data as any });
             break;
           case 'class_change':
-            // Update the user's class and category
-            await User.findByIdAndUpdate(pendingChange.teacherId, {
-              classId: data.newClassId,
-              selectedCategoryId: data.newCategoryId
+            await prisma.user.update({
+              where: { id: pendingChange.teacherId },
+              data: {
+                classId: data.newClassId,
+                selectedCategoryId: data.newCategoryId,
+              },
             });
             break;
           default:
@@ -121,60 +108,73 @@ export async function PATCH(
         }
       }
 
-      pendingChange.status = 'approved';
-      pendingChange.isLocked = true;
-      pendingChange.reviewedBy = authUser.id;
-      pendingChange.reviewNote = note || 'Approved by Admin';
-      await pendingChange.save();
-
-      // Create notification for the teacher/student
-      await Notification.create({
-        userId: pendingChange.teacherId,
-        title: 'Submission Approved',
-        message: `Your request to ${pendingChange.action} ${type} has been approved.`,
-        type: 'approval',
-        link: type === 'class_change' ? '/dashboard' : `/t/${pendingChange.teacherName}` // adjust as needed
+      updatedPending = await prisma.pendingChange.update({
+        where: { id },
+        data: {
+          entityId: finalEntityId,
+          status: 'approved',
+          isLocked: true,
+          reviewedBy: authUser.id,
+          reviewNote: note || 'Approved by Admin',
+        },
       });
 
-      // Create activity log
-      await ActivityLog.create({
-        userId: authUser.id,
-        userName: adminName,
-        userRole: 'admin',
-        action: `Approved ${pendingChange.action} of ${type}`,
-        entityType: type,
-        entityId: finalEntityId || pendingChange._id.toString(),
-        status: 'approved',
+      await prisma.notification.create({
+        data: {
+          userId: pendingChange.teacherId,
+          title: 'Submission Approved',
+          message: `Your request to ${pendingChange.action} ${type} has been approved.`,
+          type: 'approval',
+          link: type === 'class_change' ? '/dashboard' : `/t/${pendingChange.teacherName}`,
+        },
       });
 
-    } else if (action === 'reject') {
-      pendingChange.status = 'rejected';
-      pendingChange.reviewedBy = authUser.id;
-      pendingChange.reviewNote = note || 'Rejected by Admin';
-      await pendingChange.save();
-
-      // Create notification for the teacher/student
-      await Notification.create({
-        userId: pendingChange.teacherId,
-        title: 'Submission Rejected',
-        message: `Your request to ${pendingChange.action} ${pendingChange.entityType} was rejected. Reason: ${pendingChange.reviewNote}`,
-        type: 'rejection',
-        link: '#'
+      await prisma.activityLog.create({
+        data: {
+          userId: authUser.id,
+          userName: adminName,
+          userRole: 'admin',
+          action: `Approved ${pendingChange.action} of ${type}`,
+          entityType: type,
+          entityId: finalEntityId || pendingChange.id,
+          status: 'approved',
+        },
+      });
+    } else {
+      const reviewNote = note || 'Rejected by Admin';
+      updatedPending = await prisma.pendingChange.update({
+        where: { id },
+        data: {
+          status: 'rejected',
+          reviewedBy: authUser.id,
+          reviewNote,
+        },
       });
 
-      // Create activity log
-      await ActivityLog.create({
-        userId: authUser.id,
-        userName: adminName,
-        userRole: 'admin',
-        action: `Rejected ${pendingChange.action} of ${pendingChange.entityType}`,
-        entityType: pendingChange.entityType,
-        entityId: pendingChange.entityId || pendingChange._id.toString(),
-        status: 'rejected',
+      await prisma.notification.create({
+        data: {
+          userId: pendingChange.teacherId,
+          title: 'Submission Rejected',
+          message: `Your request to ${pendingChange.action} ${pendingChange.entityType} was rejected. Reason: ${reviewNote}`,
+          type: 'rejection',
+          link: '#',
+        },
+      });
+
+      await prisma.activityLog.create({
+        data: {
+          userId: authUser.id,
+          userName: adminName,
+          userRole: 'admin',
+          action: `Rejected ${pendingChange.action} of ${pendingChange.entityType}`,
+          entityType: pendingChange.entityType,
+          entityId: pendingChange.entityId || pendingChange.id,
+          status: 'rejected',
+        },
       });
     }
 
-    return NextResponse.json(toDoc(pendingChange.toObject()));
+    return NextResponse.json(toDoc(updatedPending));
   } catch (error) {
     console.error('Error processing pending change:', error);
     return NextResponse.json({ error: 'Failed to process pending change' }, { status: 500 });

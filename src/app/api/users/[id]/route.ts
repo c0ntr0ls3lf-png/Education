@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB, User, Class, toDoc } from '@/lib/db';
+import { prisma, toDoc } from '@/lib/db';
 import { createHash } from 'crypto';
 
 function hashPassword(password: string): string {
@@ -11,7 +11,6 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB();
     const { id } = await params;
     const body = await request.json();
     const { id: _, createdAt, updatedAt, password, ...updateData } = body;
@@ -23,19 +22,19 @@ export async function PUT(
     if (updateData.phone !== undefined) data.phone = updateData.phone;
     if (updateData.classId !== undefined) data.classId = updateData.classId;
     if (updateData.image !== undefined) data.image = updateData.image;
-    if (updateData.isActive !== undefined) data.isActive = updateData.isActive;
     if (updateData.selectedCategoryId !== undefined) data.selectedCategoryId = updateData.selectedCategoryId;
     if (updateData.isProfileComplete !== undefined) data.isProfileComplete = updateData.isProfileComplete;
 
     if (updateData.username !== undefined) {
       const username = updateData.username?.trim();
       if (username) {
-        // Check if username is already taken by another user
-        const existing = await User.findOne({ username, _id: { $ne: id } }).lean();
+        const existing = await prisma.user.findFirst({
+          where: { username, id: { not: id } },
+          select: { id: true },
+        });
         if (existing) {
           return NextResponse.json({ error: 'Username is already taken' }, { status: 409 });
         }
-        // Basic check for reserved routes
         const reserved = ['about', 'contact', 'class', 'dashboard', 'profile', 'admin', 'exam', 'login', 'register', 'api', 't'];
         if (reserved.includes(username.toLowerCase())) {
           return NextResponse.json({ error: 'This username is reserved' }, { status: 400 });
@@ -46,20 +45,24 @@ export async function PUT(
       }
     }
 
-    // If a new password is provided, hash it
     if (password && typeof password === 'string' && password.length > 0) {
       data.password = hashPassword(password);
     }
 
-    const updatedUser = await User.findByIdAndUpdate(id, data, { new: true })
-      .select('-password')
-      .lean();
+    const updatedUser = await prisma.user
+      .update({
+        where: { id },
+        data: data as any,
+      })
+      .catch(() => null);
 
     if (!updatedUser) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    return NextResponse.json(toDoc(updatedUser));
+    const userObj = toDoc(updatedUser) as Record<string, unknown>;
+    delete userObj.password;
+    return NextResponse.json(userObj);
   } catch (error) {
     console.error('Error updating user:', error);
     return NextResponse.json({ error: 'Failed to update user' }, { status: 500 });
@@ -71,10 +74,9 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB();
     const { id } = await params;
 
-    const deletedUser = await User.findByIdAndDelete(id);
+    const deletedUser = await prisma.user.delete({ where: { id } }).catch(() => null);
     if (!deletedUser) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }

@@ -1,36 +1,37 @@
 import { NextResponse } from 'next/server'
-import { connectDB, Exam, Chapter, Subject, Class, McqQuestion, CreativeQuestion, toDoc } from '@/lib/db'
+import { prisma, toDoc } from '@/lib/db'
 
 export async function POST(request: Request) {
   try {
-    await connectDB()
     const body = await request.json()
     const { sourceType, questionCount, examType, difficulty, sourceIds } = body
 
     let title = ''
     if (sourceType === 'chapter') {
       if (sourceIds?.length > 0) {
-        const chapters = await Chapter.find({ _id: { $in: sourceIds } }).lean()
-        const subjectIds = [...new Set(chapters.map(c => c.subjectId))]
-        const subjects = await Subject.find({ _id: { $in: subjectIds } }).lean()
-        if (chapters.length > 0 && subjects.length > 0) {
-          title = `${chapters.map(c => c.name).join(', ')} - ${subjects[0].name}`
+        const chapters = await prisma.chapter.findMany({
+          where: { id: { in: sourceIds } },
+          include: { subject: { select: { name: true } } },
+        })
+        if (chapters.length > 0 && chapters[0].subject) {
+          title = `${chapters.map((c) => c.name).join(', ')} - ${chapters[0].subject.name}`
         }
       }
     } else if (sourceType === 'subject') {
       if (sourceIds?.length > 0) {
-        const subjects = await Subject.find({ _id: { $in: sourceIds } }).lean()
-        const classIds = [...new Set(subjects.map(s => s.classId))]
-        const classes = await Class.find({ _id: { $in: classIds } }).lean()
-        if (subjects.length > 0 && classes.length > 0) {
-          title = `${subjects.map(s => s.name).join(', ')} - Class ${classes[0].number}`
+        const subjects = await prisma.subject.findMany({
+          where: { id: { in: sourceIds } },
+          include: { class: { select: { number: true } } },
+        })
+        if (subjects.length > 0 && subjects[0].class) {
+          title = `${subjects.map((s) => s.name).join(', ')} - Class ${subjects[0].class.number}`
         }
       }
     } else if (sourceType === 'class') {
       if (sourceIds?.length > 0) {
-        const classes = await Class.find({ _id: { $in: sourceIds } }).lean()
+        const classes = await prisma.class.findMany({ where: { id: { in: sourceIds } } })
         if (classes.length > 0) {
-          title = `Class ${classes.map(c => c.number).join(', ')} Exam`
+          title = `Class ${classes.map((c) => c.number).join(', ')} Exam`
         }
       }
     }
@@ -48,14 +49,23 @@ export async function POST(request: Request) {
 
     if (sourceIds?.length > 0) {
       if (sourceType === 'chapter') {
-        where.chapterId = { $in: sourceIds }
+        where.chapterId = { in: sourceIds }
       } else if (sourceType === 'subject') {
-        const chapters = await Chapter.find({ subjectId: { $in: sourceIds } }).select('_id').lean()
-        where.chapterId = { $in: chapters.map(c => c._id) }
+        const chapters = await prisma.chapter.findMany({
+          where: { subjectId: { in: sourceIds } },
+          select: { id: true },
+        })
+        where.chapterId = { in: chapters.map((c) => c.id) }
       } else if (sourceType === 'class') {
-        const subjects = await Subject.find({ classId: { $in: sourceIds } }).select('_id').lean()
-        const chapters = await Chapter.find({ subjectId: { $in: subjects.map(s => s._id) } }).select('_id').lean()
-        where.chapterId = { $in: chapters.map(c => c._id) }
+        const subjects = await prisma.subject.findMany({
+          where: { classId: { in: sourceIds } },
+          select: { id: true },
+        })
+        const chapters = await prisma.chapter.findMany({
+          where: { subjectId: { in: subjects.map((s) => s.id) } },
+          select: { id: true },
+        })
+        where.chapterId = { in: chapters.map((c) => c.id) }
       }
     }
 
@@ -64,9 +74,9 @@ export async function POST(request: Request) {
     }
 
     if (examType === 'mcq') {
-      availableCount = await McqQuestion.countDocuments(where)
+      availableCount = await prisma.mcqQuestion.count({ where: where as any })
     } else {
-      availableCount = await CreativeQuestion.countDocuments(where)
+      availableCount = await prisma.creativeQuestion.count({ where: where as any })
     }
 
     const actualQuestionCount = Math.min(questionCount, availableCount)
@@ -79,21 +89,24 @@ export async function POST(request: Request) {
 
     const slug = `${examType}-${sourceType}-${difficulty}-${Date.now()}`
 
-    const exam = await Exam.create({
-      title, slug,
-      description: `Custom ${examType === 'mcq' ? 'MCQ' : 'Creative'} exam with ${actualQuestionCount} questions`,
-      type: examType,
-      sourceType,
-      sourceIds: JSON.stringify(sourceIds || []),
-      totalQuestions: actualQuestionCount,
-      marksPerQuestion: examType === 'mcq' ? 1 : 10,
-      duration,
-      timerPerQuestion: examType === 'mcq' ? 50 : null,
-      difficulty,
-      isPublic: true,
+    const exam = await prisma.exam.create({
+      data: {
+        title,
+        slug,
+        description: `Custom ${examType === 'mcq' ? 'MCQ' : 'Creative'} exam with ${actualQuestionCount} questions`,
+        type: examType,
+        sourceType,
+        sourceIds: JSON.stringify(sourceIds || []),
+        totalQuestions: actualQuestionCount,
+        marksPerQuestion: examType === 'mcq' ? 1 : 10,
+        duration,
+        timerPerQuestion: examType === 'mcq' ? 50 : null,
+        difficulty,
+        isPublic: true,
+      },
     })
 
-    return NextResponse.json({ exam: toDoc(exam.toObject()), availableCount: actualQuestionCount })
+    return NextResponse.json({ exam: toDoc(exam), availableCount: actualQuestionCount })
   } catch (error) {
     console.error('Error generating exam:', error)
     return NextResponse.json({ error: 'Failed to generate exam' }, { status: 500 })

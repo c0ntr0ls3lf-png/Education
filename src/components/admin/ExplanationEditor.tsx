@@ -19,6 +19,7 @@ import {
 import { cn } from '@/lib/utils'
 import QuestionEditor from './QuestionEditor'
 import { htmlToPlainText } from '@/lib/html-utils'
+import { parseSolutions, serializeSolutions } from '@/lib/solution-utils'
 
 export interface SubQuestion {
   id: string
@@ -28,20 +29,27 @@ export interface SubQuestion {
   videoUrl: string
 }
 
+export interface McqOptionItem {
+  label: string
+  text: string
+}
+
 export interface ExplanationFormData {
-  type: 'single' | 'group'
+  type: 'single' | 'group' | 'mcq'
+  section?: string
   question: string
   solution: string
   videoUrl: string
   difficulty: string
   order: number | ''
   isActive: boolean
-  subQuestions: string // JSON representation of SubQuestion[]
+  subQuestions: string // JSON representation of SubQuestion[] or McqPayload
 }
 
 interface ExplanationEditorProps {
   initialData?: Partial<ExplanationFormData>
   chapterId: string
+  chapterSections?: string[]
   onSave: (data: ExplanationFormData) => void
   onDelete?: () => void
   onCancel: () => void
@@ -50,6 +58,7 @@ interface ExplanationEditorProps {
 
 const EMPTY_EXP: ExplanationFormData = {
   type: 'single',
+  section: '',
   question: '',
   solution: '',
   videoUrl: '',
@@ -60,14 +69,72 @@ const EMPTY_EXP: ExplanationFormData = {
 }
 
 export default function ExplanationEditor({
-  initialData, chapterId, onSave, onDelete, onCancel, isSaving,
+  initialData, chapterId, chapterSections = [], onSave, onDelete, onCancel, isSaving,
 }: ExplanationEditorProps) {
-  const [form, setForm] = useState<ExplanationFormData>({ ...EMPTY_EXP, ...initialData })
+  const [form, setForm] = useState<ExplanationFormData>(() => {
+    const merged = { ...EMPTY_EXP, ...initialData }
+    const parsedSingle = parseSolutions(merged.solution)
+    return { ...merged, solution: parsedSingle.main }
+  })
+  const [singleAlts, setSingleAlts] = useState<string[]>(() =>
+    parseSolutions(initialData?.solution).alternatives
+  )
   const [subQuestionList, setSubQuestionList] = useState<SubQuestion[]>(() => {
     try {
-      return JSON.parse(form.subQuestions || '[]')
+      const parsed = JSON.parse(initialData?.subQuestions || '[]')
+      if (!Array.isArray(parsed)) return []
+      return parsed.map((sq: SubQuestion) => ({
+        ...sq,
+        solution: parseSolutions(sq.solution).main,
+      }))
     } catch {
       return []
+    }
+  })
+  const [subAlts, setSubAlts] = useState<Record<string, string[]>>(() => {
+    try {
+      const parsed = JSON.parse(initialData?.subQuestions || '[]')
+      if (!Array.isArray(parsed)) return {}
+      const map: Record<string, string[]> = {}
+      for (const sq of parsed as SubQuestion[]) {
+        const alts = parseSolutions(sq.solution).alternatives
+        if (alts.length > 0) map[sq.id] = alts
+      }
+      return map
+    } catch {
+      return {}
+    }
+  })
+  const [mcqStem, setMcqStem] = useState<string>(() => {
+    try {
+      const parsed = JSON.parse(initialData?.subQuestions || '{}')
+      return parsed?.kind === 'mcq' ? (parsed.stem || '') : ''
+    } catch {
+      return ''
+    }
+  })
+  const [mcqOptions, setMcqOptions] = useState<McqOptionItem[]>(() => {
+    try {
+      const parsed = JSON.parse(initialData?.subQuestions || '{}')
+      if (parsed?.kind === 'mcq' && Array.isArray(parsed.options)) {
+        return parsed.options
+      }
+    } catch {
+      /* ignore */
+    }
+    return [
+      { label: 'ক', text: '' },
+      { label: 'খ', text: '' },
+      { label: 'গ', text: '' },
+      { label: 'ঘ', text: '' },
+    ]
+  })
+  const [mcqCorrect, setMcqCorrect] = useState<string>(() => {
+    try {
+      const parsed = JSON.parse(initialData?.subQuestions || '{}')
+      return parsed?.kind === 'mcq' ? (parsed.correctAnswer || 'ক') : 'ক'
+    } catch {
+      return 'ক'
     }
   })
   const [openSolutions, setOpenSolutions] = useState<Record<string, boolean>>({})
@@ -175,9 +242,26 @@ export default function ExplanationEditor({
   }
 
   const handleSave = () => {
+    const serializedSubs = subQuestionList.map((sq) => ({
+      ...sq,
+      solution: serializeSolutions(sq.solution, subAlts[sq.id] || []),
+    }))
+    const serializedSubPayload =
+      form.type === 'group'
+        ? JSON.stringify(serializedSubs)
+        : form.type === 'mcq'
+        ? JSON.stringify({
+            kind: 'mcq',
+            stem: mcqStem.trim() || null,
+            options: mcqOptions,
+            correctAnswer: mcqCorrect,
+          })
+        : '[]'
+
     const finalForm = {
       ...form,
-      subQuestions: form.type === 'group' ? JSON.stringify(subQuestionList) : '[]',
+      solution: form.type !== 'group' ? serializeSolutions(form.solution, singleAlts) : form.solution,
+      subQuestions: serializedSubPayload,
       order: form.order === '' ? 0 : (parseInt(form.order as any) || 0)
     };
 
@@ -189,6 +273,15 @@ export default function ExplanationEditor({
       if (!htmlToPlainText(finalForm.question)) {
         finalForm.question = subQuestionList[0]?.question || 'Group question';
       }
+    } else if (form.type === 'mcq') {
+      if (!htmlToPlainText(finalForm.question)) {
+        alert('MCQ question body is required');
+        return;
+      }
+      if (mcqOptions.some((o) => !o.text.trim())) {
+        alert('Please fill all 4 MCQ options (ক, খ, গ, ঘ)');
+        return;
+      }
     } else if (!htmlToPlainText(finalForm.question)) {
       alert('Question body is required');
       return;
@@ -198,17 +291,15 @@ export default function ExplanationEditor({
   };
 
   const isGroup = form.type === 'group'
+  const isMcq = form.type === 'mcq'
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between pr-8">
         <h3 className="text-lg font-bold">
           {initialData?.question ? 'Edit Main Book Q&A' : 'New Main Book Q&A'}
         </h3>
-        <Button variant="ghost" size="icon" onClick={onCancel}>
-          <X className="h-5 w-5" />
-        </Button>
       </div>
 
       {/* Options Toolbar */}
@@ -236,7 +327,7 @@ export default function ExplanationEditor({
               onClick={() => set('type', 'single')}
               className={cn(
                 "px-3 py-1 text-xs font-medium rounded-md transition-all",
-                !isGroup ? "bg-white dark:bg-gray-800 text-foreground shadow-sm font-semibold" : "text-muted-foreground hover:text-foreground"
+                form.type === 'single' ? "bg-white dark:bg-gray-800 text-foreground shadow-sm font-semibold" : "text-muted-foreground hover:text-foreground"
               )}
             >
               Single Question
@@ -250,6 +341,16 @@ export default function ExplanationEditor({
               )}
             >
               Group / Section
+            </button>
+            <button
+              type="button"
+              onClick={() => set('type', 'mcq')}
+              className={cn(
+                "px-3 py-1 text-xs font-medium rounded-md transition-all",
+                isMcq ? "bg-white dark:bg-gray-800 text-emerald-600 dark:text-emerald-400 shadow-sm font-semibold" : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              MCQ (ক–ঘ)
             </button>
           </div>
         </div>
@@ -269,7 +370,67 @@ export default function ExplanationEditor({
         />
       </div>
 
-      {/* IF SINGLE: Show Solution & Video */}
+      {/* IF MCQ: Show Optional Stem + 4 Options (ক, খ, গ, ঘ) + Correct Answer */}
+      {isMcq && (
+        <div className="space-y-4 p-4 rounded-xl border border-emerald-500/20 bg-emerald-50/20 dark:bg-emerald-950/10">
+          <div className="space-y-1.5">
+            <Label className="text-xs font-semibold text-muted-foreground">
+              উদ্দীপক / তথ্য (Stem — Optional)
+            </Label>
+            <Input
+              className="h-9 text-sm"
+              placeholder="যেমন: নিচের তথ্যের আলোকে প্রশ্নের উত্তর দাও: a = √3 এবং b = √12"
+              value={mcqStem}
+              onChange={(e) => setMcqStem(e.target.value)}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {mcqOptions.map((opt, idx) => (
+              <div key={opt.label} className="space-y-1">
+                <Label className="text-xs font-semibold text-muted-foreground">
+                  অপশন {opt.label})
+                </Label>
+                <Input
+                  className="h-9 text-sm"
+                  placeholder={`Option ${opt.label} (supports $LaTeX$)`}
+                  value={opt.text}
+                  onChange={(e) =>
+                    setMcqOptions((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, text: e.target.value } : item))
+                    )
+                  }
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              সঠিক উত্তর (Correct Answer)
+            </Label>
+            <div className="flex gap-2">
+              {mcqOptions.map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => setMcqCorrect(opt.label)}
+                  className={cn(
+                    'px-4 py-1.5 rounded-lg text-xs font-bold border transition-all',
+                    mcqCorrect === opt.label
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-background text-muted-foreground border-border hover:border-emerald-400'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* IF SINGLE or MCQ: Show Solution & Video */}
       {!isGroup && (
         <div className="space-y-4">
           <div className="space-y-3">
@@ -294,13 +455,51 @@ export default function ExplanationEditor({
               </Button>
             </div>
             {openSolutions['single'] && (
-              <QuestionEditor
-                value={form.solution}
-                onChange={(v) => set('solution', v)}
-                label=""
-                placeholder="Enter the detailed solution or explanation..."
-                minHeight={150}
-              />
+              <div className="space-y-3">
+                <QuestionEditor
+                  value={form.solution}
+                  onChange={(v) => set('solution', v)}
+                  label=""
+                  placeholder="Enter the detailed solution or explanation..."
+                  minHeight={150}
+                />
+                {singleAlts.map((altVal, altIdx) => (
+                  <div key={altIdx} className="p-3 rounded-lg border border-emerald-200/60 dark:border-emerald-800/40 bg-emerald-50/30 dark:bg-emerald-950/10 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        বিকল্প সমাধান {altIdx + 1} (Alternative Solution {altIdx + 1})
+                      </Label>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6 text-destructive hover:bg-destructive/10"
+                        onClick={() => setSingleAlts((prev) => prev.filter((_, i) => i !== altIdx))}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                    <QuestionEditor
+                      value={altVal}
+                      onChange={(v) =>
+                        setSingleAlts((prev) => prev.map((item, i) => (i === altIdx ? v : item)))
+                      }
+                      label=""
+                      placeholder="Write alternative method step-by-step..."
+                      minHeight={110}
+                    />
+                  </div>
+                ))}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSingleAlts((prev) => [...prev, ''])}
+                  className="h-7 text-xs gap-1 border-dashed text-emerald-600 border-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Alternative Solution
+                </Button>
+              </div>
             )}
           </div>
 
@@ -324,19 +523,59 @@ export default function ExplanationEditor({
       {/* IF GROUP: Show Sub-questions List */}
       {isGroup && (
         <div className="space-y-4 pt-3 border-t">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Label className="text-xs font-bold text-muted-foreground uppercase tracking-wide">
               Sub-questions (ক, খ, গ...)
             </Label>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={addSubQuestion}
-              className="h-8 text-xs gap-1 border-dashed text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
-            >
-              <Plus className="h-3.5 w-3.5" /> Add Sub-question
-            </Button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const labels = ['ক', 'খ', 'গ', 'ঘ']
+                  const newSubs = labels.map((lbl, idx) => ({
+                    id: `sub-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 6)}`,
+                    label: lbl,
+                    question: '',
+                    solution: '',
+                    videoUrl: '',
+                  }))
+                  setSubQuestionList((prev) => [...prev, ...newSubs])
+                }}
+                className="h-7 text-[11px] px-2 text-emerald-600 border-emerald-300/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
+              >
+                + ক–ঘ (4)
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const labels = ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ', 'ছ', 'জ']
+                  const newSubs = labels.map((lbl, idx) => ({
+                    id: `sub-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 6)}`,
+                    label: lbl,
+                    question: '',
+                    solution: '',
+                    videoUrl: '',
+                  }))
+                  setSubQuestionList((prev) => [...prev, ...newSubs])
+                }}
+                className="h-7 text-[11px] px-2 text-emerald-600 border-emerald-300/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
+              >
+                + ক–জ (8)
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={addSubQuestion}
+                className="h-7 text-xs gap-1 border-dashed text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Sub-question
+              </Button>
+            </div>
           </div>
 
           <div className="space-y-4 pl-3 border-l-2 border-muted">
@@ -429,7 +668,7 @@ export default function ExplanationEditor({
                   </div>
 
                   {isSubSolOpen && (
-                    <div className="pt-2.5 border-t border-emerald-100 dark:border-emerald-900/30 space-y-1.5 animate-in fade-in slide-in-from-top-1 duration-200">
+                    <div className="pt-2.5 border-t border-emerald-100 dark:border-emerald-900/30 space-y-2.5 animate-in fade-in slide-in-from-top-1 duration-200">
                       <Label className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
                         Solution for part {sub.label}
                       </Label>
@@ -439,6 +678,54 @@ export default function ExplanationEditor({
                         placeholder="Write step-by-step math steps for this sub-question..."
                         minHeight={80}
                       />
+                      {(subAlts[sub.id] || []).map((altVal, altIdx) => (
+                        <div key={altIdx} className="p-2.5 rounded-lg border border-emerald-200/60 dark:border-emerald-800/40 bg-emerald-50/30 dark:bg-emerald-950/10 space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <Label className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                              বিকল্প সমাধান {altIdx + 1} (Alternative {altIdx + 1})
+                            </Label>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-5 w-5 text-destructive hover:bg-destructive/10"
+                              onClick={() =>
+                                setSubAlts((prev) => ({
+                                  ...prev,
+                                  [sub.id]: (prev[sub.id] || []).filter((_, i) => i !== altIdx),
+                                }))
+                              }
+                            >
+                              <X className="h-3 w-3" />
+                            </Button>
+                          </div>
+                          <QuestionEditor
+                            value={altVal}
+                            onChange={(v) =>
+                              setSubAlts((prev) => ({
+                                ...prev,
+                                [sub.id]: (prev[sub.id] || []).map((item, i) => (i === altIdx ? v : item)),
+                              }))
+                            }
+                            placeholder="Write alternative method..."
+                            minHeight={70}
+                          />
+                        </div>
+                      ))}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setSubAlts((prev) => ({
+                            ...prev,
+                            [sub.id]: [...(prev[sub.id] || []), ''],
+                          }))
+                        }
+                        className="h-7 text-[11px] gap-1 border-dashed text-emerald-600 border-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
+                      >
+                        <Plus className="h-3 w-3" /> Add Alternative Solution
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -464,8 +751,32 @@ export default function ExplanationEditor({
         </div>
       )}
 
-      {/* Metadata Fields (Difficulty & Order) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t pt-4">
+      {/* Metadata Fields (Section, Difficulty & Order) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t pt-4">
+        <div className="space-y-1.5">
+          <Label className="text-xs font-medium text-muted-foreground">Sub-Tab / Section (যেমন: 3.1, 3.2)</Label>
+          {chapterSections.length > 0 ? (
+            <Select value={form.section || '__none__'} onValueChange={(v) => set('section', v === '__none__' ? '' : v)}>
+              <SelectTrigger className="h-9 text-sm">
+                <SelectValue placeholder="Select section" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">None / General</SelectItem>
+                {chapterSections.map((sec) => (
+                  <SelectItem key={sec} value={sec}>{sec}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <Input
+              className="h-9 text-sm"
+              placeholder="e.g. 3.1, 3.2..."
+              value={form.section || ''}
+              onChange={(e) => set('section', e.target.value)}
+            />
+          )}
+        </div>
+
         <div className="space-y-1.5">
           <Label className="text-xs font-medium text-muted-foreground">Difficulty</Label>
           <Select value={form.difficulty} onValueChange={(v) => set('difficulty', v)}>

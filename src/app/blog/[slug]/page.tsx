@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, Calendar, Tag, Clock } from 'lucide-react'
-import { connectDB, BlogPost, toDoc } from '@/lib/db'
+import { prisma, toDoc } from '@/lib/db'
 import { Breadcrumbs } from '@/components/shared/Breadcrumbs'
 
 export const dynamic = 'force-dynamic'
@@ -26,8 +26,10 @@ export async function generateMetadata({
 }) {
   const { slug } = await params
   try {
-    await connectDB()
-    const post = await BlogPost.findOne({ slug, isActive: true }).select('title content category').lean() as any
+    const post = await prisma.blogPost.findFirst({
+      where: { slug, isActive: true },
+      select: { title: true, content: true, category: true },
+    })
     if (!post) return { title: 'Post Not Found | EduLMS' }
     const description = post.content.replace(/<[^>]*>/g, ' ').trim().slice(0, 160)
     return {
@@ -47,8 +49,7 @@ export async function generateMetadata({
 // ─── Data fetch ──────────────────────────────────────────────────
 async function fetchPost(slug: string): Promise<BlogPostData | null> {
   try {
-    await connectDB()
-    const post = await BlogPost.findOne({ slug, isActive: true }).lean()
+    const post = await prisma.blogPost.findFirst({ where: { slug, isActive: true } })
     if (!post) return null
     return toDoc<BlogPostData>(post)
   } catch {
@@ -58,10 +59,15 @@ async function fetchPost(slug: string): Promise<BlogPostData | null> {
 
 async function fetchRelated(category: string | null | undefined, currentSlug: string): Promise<BlogPostData[]> {
   try {
-    await connectDB()
-    const filter: Record<string, any> = { isActive: true, slug: { $ne: currentSlug } }
-    if (category) filter.category = category
-    const posts = await BlogPost.find(filter).sort({ createdAt: -1 }).limit(3).lean()
+    const posts = await prisma.blogPost.findMany({
+      where: {
+        isActive: true,
+        slug: { not: currentSlug },
+        ...(category ? { category } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 3,
+    })
     return toDoc<BlogPostData[]>(posts)
   } catch {
     return []

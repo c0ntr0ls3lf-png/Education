@@ -1,0 +1,581 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                 String   @id @default(cuid())
+  email              String   @unique
+  name               String?
+  image              String?
+  role               String   @default("student")
+  emailVerified      Boolean  @default(false)
+  password           String?
+  provider           String   @default("credentials")
+  providerId         String?
+  bio                String?
+  phone              String?
+  classId            String?
+  selectedCategoryId String?
+  username           String?
+  isProfileComplete  Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  examAttempts   ExamAttempt[]
+  bookmarks      Bookmark[]
+  achievements   UserAchievement[]
+  notifications  Notification[]
+  pendingChanges PendingChange[]
+  activityLogs   ActivityLog[]
+
+  @@index([role])
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String
+  icon        String
+  color       String
+  order       Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  subcategories Subcategory[]
+  classes       Class[]
+  subjects      Subject[]
+  chapters      Chapter[]
+
+  @@index([order])
+  @@index([isActive])
+}
+
+model Subcategory {
+  id          String   @id @default(cuid())
+  categoryId  String
+  name        String
+  description String
+  order       Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  classes  Class[]
+  subjects Subject[]
+  chapters Chapter[]
+
+  @@index([categoryId])
+  @@index([order])
+  @@index([isActive])
+}
+
+model Class {
+  id            String   @id @default(cuid())
+  name          String   @unique
+  slug          String   @unique
+  number        Int      @unique
+  description   String?
+  icon          String?
+  color         String?
+  order         Int      @default(0)
+  isActive      Boolean  @default(true)
+  categoryId    String?
+  subcategoryId String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  category    Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  subcategory Subcategory? @relation(fields: [subcategoryId], references: [id], onDelete: SetNull)
+  subjects    Subject[]
+  chapters    Chapter[]
+
+  @@index([slug, isActive])
+  @@index([isActive, number])
+}
+
+model Subject {
+  id            String   @id @default(cuid())
+  name          String
+  slug          String
+  classId       String
+  description   String?
+  icon          String?
+  color         String?
+  order         Int      @default(0)
+  isActive      Boolean  @default(true)
+  parts         String?
+  categoryId    String?
+  subcategoryId String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  class       Class        @relation(fields: [classId], references: [id], onDelete: Cascade)
+  category    Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  subcategory Subcategory? @relation(fields: [subcategoryId], references: [id], onDelete: SetNull)
+  chapters    Chapter[]
+
+  @@unique([classId, slug])
+  @@index([slug])
+  @@index([classId, isActive])
+  @@index([classId, slug, isActive])
+}
+
+model Chapter {
+  id             String   @id @default(cuid())
+  name           String
+  slug           String
+  subjectId      String
+  description    String?
+  sidebarContent String?
+  icon           String?
+  color          String?
+  imageUrl       String?
+  imageVisible   Boolean  @default(true)
+  order          Int      @default(0)
+  isActive       Boolean  @default(true)
+  part           String?
+  sections       String?
+  categoryId     String?
+  subcategoryId  String?
+  classId        String?
+  mainBookPdfUrl String?
+  mcqPdfUrl      String?
+  cqPdfUrl       String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  subject           Subject            @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  class             Class?             @relation(fields: [classId], references: [id], onDelete: SetNull)
+  category          Category?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  subcategory       Subcategory?       @relation(fields: [subcategoryId], references: [id], onDelete: SetNull)
+  explanations      Explanation[]
+  creativeQuestions CreativeQuestion[]
+  mcqQuestions      McqQuestion[]
+  videos            Video[]
+
+  @@unique([subjectId, slug])
+  @@index([slug])
+  @@index([subjectId, isActive])
+  @@index([subjectId, slug, isActive])
+}
+
+model Explanation {
+  id           String   @id @default(cuid())
+  chapterId    String
+  question     String
+  solution     String?
+  videoUrl     String?
+  order        Int      @default(0)
+  difficulty   String   @default("medium")
+  tags         String?
+  isActive     Boolean  @default(true)
+  type         String?  @default("single")
+  section      String?
+  subQuestions String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([chapterId])
+  @@index([difficulty])
+}
+
+model CreativeQuestion {
+  id           String   @id @default(cuid())
+  chapterId    String
+  label        String
+  question     String
+  answer       String?
+  marks        Int      @default(10)
+  difficulty   String   @default("medium")
+  explanation  String?
+  subQuestionA String?
+  subQuestionB String?
+  subQuestionC String?
+  subQuestions String?
+  tags         String?
+  order        Int      @default(0)
+  isActive     Boolean  @default(true)
+  board_name   String?
+  exam_year    Int?
+  sourceType   String   @default("custom")
+  segmentK     String?
+  segmentKh    String?
+  segmentG     String?
+  segmentGh    String?
+  solutionK    String?
+  solutionKh   String?
+  solutionG    String?
+  solutionGh   String?
+  marksK       Int?
+  marksKh      Int?
+  marksG       Int?
+  marksGh      Int?
+  videoUrl     String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([chapterId])
+  @@index([label])
+  @@index([difficulty])
+  @@index([board_name, exam_year])
+  @@index([sourceType])
+}
+
+model McqQuestion {
+  id                 String   @id @default(cuid())
+  chapterId          String
+  question           String
+  optionA            String   @default("")
+  optionB            String   @default("")
+  optionC            String?
+  optionD            String?
+  options            String?
+  correctAnswer      String   @default("A")
+  explanation        String?
+  videoUrl           String?
+  marks              Int      @default(1)
+  difficulty         String   @default("medium")
+  tags               String?
+  order              Int      @default(0)
+  isActive           Boolean  @default(true)
+  board_name         String?
+  exam_year          Int?
+  sourceType         String   @default("custom")
+  mcqType            String   @default("single")
+  statements         String?
+  correctCombination String?
+  stem               String?
+  subMcqs            String?
+  tips               String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([chapterId])
+  @@index([difficulty])
+  @@index([board_name, exam_year])
+  @@index([sourceType])
+}
+
+model Video {
+  id          String   @id @default(cuid())
+  chapterId   String
+  title       String
+  url         String
+  thumbnail   String?
+  duration    Int?
+  description String?
+  order       Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([chapterId])
+}
+
+model Exam {
+  id               String   @id @default(cuid())
+  title            String
+  slug             String   @unique
+  description      String?
+  type             String
+  sourceType       String
+  sourceIds        String
+  totalQuestions   Int
+  marksPerQuestion Int      @default(1)
+  duration         Int
+  timerPerQuestion Int?
+  difficulty       String   @default("mixed")
+  isPublic         Boolean  @default(true)
+  createdBy        String?
+  order            Int      @default(0)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  attempts ExamAttempt[]
+
+  @@index([type])
+  @@index([sourceType])
+}
+
+model ExamAttempt {
+  id           String    @id @default(cuid())
+  examId       String
+  userId       String
+  answers      String
+  score        Float     @default(0)
+  totalMarks   Float     @default(0)
+  correctCount Int       @default(0)
+  wrongCount   Int       @default(0)
+  percentage   Float     @default(0)
+  timeTaken    Int       @default(0)
+  rank         Int?
+  status       String    @default("in_progress")
+  startedAt    DateTime  @default(now())
+  completedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  exam Exam @relation(fields: [examId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([examId, userId])
+  @@index([userId, completedAt(sort: Desc)])
+  @@index([status])
+}
+
+model Bookmark {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  typeId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type, typeId])
+  @@index([userId])
+  @@index([type])
+}
+
+model UserAchievement {
+  id          String   @id @default(cuid())
+  userId      String
+  title       String
+  description String?
+  icon        String?
+  type        String
+  earnedAt    DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([type])
+}
+
+model Leaderboard {
+  id        String   @id @default(cuid())
+  userId    String
+  classId   String?
+  subjectId String?
+  score     Float    @default(0)
+  rank      Int      @default(0)
+  type      String
+  period    String
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, type, period])
+  @@index([userId])
+  @@index([type])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  type      String
+  isRead    Boolean  @default(false)
+  link      String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+}
+
+model AdZone {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  location    String
+  type        String
+  code        String?
+  imageUrl    String?
+  linkUrl     String?
+  provider    String?
+  isActive    Boolean  @default(true)
+  impressions Int      @default(0)
+  clicks      Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([location])
+  @@index([isActive])
+}
+
+model SEO {
+  id                 String   @id @default(cuid())
+  entityType         String
+  entityId           String   @unique
+  metaTitle          String?
+  metaDescription    String?
+  canonicalUrl       String?
+  ogTitle            String?
+  ogDescription      String?
+  ogImage            String?
+  twitterCard        String?  @default("summary_large_image")
+  twitterTitle       String?
+  twitterDescription String?
+  twitterImage       String?
+  schemaMarkup       String?
+  keywords           String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([entityType])
+}
+
+model Setting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  type      String
+  group     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([group])
+}
+
+model Analytics {
+  id         String   @id @default(cuid())
+  eventType  String
+  entityId   String?
+  entityType String?
+  userId     String?
+  metadata   String?
+  createdAt  DateTime @default(now())
+
+  @@index([eventType])
+  @@index([entityType])
+  @@index([createdAt])
+}
+
+model Testimonial {
+  id        String   @id @default(cuid())
+  name      String
+  role      String?
+  content   String
+  avatar    String?
+  rating    Int      @default(5)
+  order     Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive])
+}
+
+model FAQ {
+  id        String   @id @default(cuid())
+  question  String
+  answer    String
+  category  String?
+  order     Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([category])
+  @@index([isActive])
+}
+
+model Quote {
+  id        String   @id @default(cuid())
+  text      String
+  author    String?
+  isActive  Boolean  @default(true)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive])
+}
+
+model PendingChange {
+  id          String   @id @default(cuid())
+  teacherId   String
+  teacherName String
+  entityType  String
+  entityId    String?
+  action      String
+  data        Json
+  status      String   @default("pending")
+  isLocked    Boolean  @default(false)
+  reviewedBy  String?
+  reviewNote  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  teacher User @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([teacherId])
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  userId     String
+  userName   String
+  userRole   String
+  action     String
+  entityType String
+  entityId   String?
+  status     String?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt(sort: Desc)])
+}
+
+model BlogPost {
+  id         String   @id @default(cuid())
+  title      String
+  slug       String   @unique
+  content    String
+  coverImage String?
+  category   String?  @default("General")
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([isActive])
+  @@index([createdAt(sort: Desc)])
+}
+
+model Notice {
+  id          String   @id @default(cuid())
+  title       String
+  slug        String   @unique
+  content     String
+  category    String
+  isImportant Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([isActive])
+  @@index([isImportant])
+  @@index([createdAt(sort: Desc)])
+}

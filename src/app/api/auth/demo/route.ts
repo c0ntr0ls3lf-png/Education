@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB, User, Class } from '@/lib/db';
+import { prisma, toDoc } from '@/lib/db';
 import { signAuthToken } from '@/lib/auth-cookie';
 
 const DEMO_EMAILS: Record<string, string> = {
@@ -15,8 +15,6 @@ const DEMO_EMAILS: Record<string, string> = {
  */
 export async function GET(request: NextRequest) {
   try {
-    await connectDB();
-
     const { searchParams } = new URL(request.url);
     const role = searchParams.get('role') || 'student';
     const redirect = searchParams.get('redirect') || '/dashboard';
@@ -25,38 +23,39 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(new URL('/login?demo_fallback=1', request.url));
     }
 
-    // First try to find by demo email, then fall back to any user with the role
     const demoEmail = DEMO_EMAILS[role];
-    let user = await User.findOne({ email: demoEmail }).lean();
+    let user = await prisma.user.findUnique({ where: { email: demoEmail } });
     if (!user) {
-      user = await User.findOne({ role }).lean();
+      user = await prisma.user.findFirst({ where: { role } });
     }
 
-    // If still no user, create a new demo user
     if (!user) {
       const isAdmin = role === 'admin';
-      const demoUser = await User.create({
-        email: demoEmail,
-        name: isAdmin ? 'Demo Admin' : 'Demo Student',
-        role,
-        password: null,
-        provider: 'demo',
-        emailVerified: true,
-      });
-      user = demoUser.toObject();
-
-      // Auto-assign the first available class to new demo students
+      let defaultClassId: string | null = null;
       if (role === 'student') {
-        const firstClass = await Class.findOne({ isActive: true }).sort({ number: 1 }).lean();
-        if (firstClass) {
-          await User.findByIdAndUpdate(user._id, { classId: firstClass._id.toString() });
-          user.classId = firstClass._id.toString();
-        }
+        const firstClass = await prisma.class.findFirst({
+          where: { isActive: true },
+          orderBy: { number: 'asc' },
+          select: { id: true },
+        });
+        defaultClassId = firstClass?.id ?? null;
       }
+
+      user = await prisma.user.create({
+        data: {
+          email: demoEmail,
+          name: isAdmin ? 'Demo Admin' : 'Demo Student',
+          role,
+          password: null,
+          provider: 'demo',
+          emailVerified: true,
+          classId: defaultClassId,
+        },
+      });
     }
 
     const token = await signAuthToken({
-      id: user._id.toString(),
+      id: user.id,
       email: user.email,
       role: user.role,
     });
@@ -96,8 +95,6 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
-    await connectDB();
-
     const body = await request.json().catch(() => ({}));
     const role: string = body.role || 'student';
 
@@ -108,52 +105,51 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // First try to find by demo email (so admin edits to this user are picked up)
     const demoEmail = DEMO_EMAILS[role];
-    let user = await User.findOne({ email: demoEmail }).lean();
+    let user = await prisma.user.findUnique({ where: { email: demoEmail } });
 
-    // Fall back to any user with the role
     if (!user) {
-      user = await User.findOne({ role }).lean();
+      user = await prisma.user.findFirst({ where: { role } });
     }
 
-    // If no user exists, create a demo user
     if (!user) {
       const isAdmin = role === 'admin';
-      const newUser = await User.create({
-        email: demoEmail,
-        name: isAdmin ? 'Demo Admin' : 'Demo Student',
-        role,
-        password: null,
-        provider: 'demo',
-        emailVerified: true,
-      });
-      user = newUser.toObject();
-
-      // Auto-assign the first active class to new demo students
+      let defaultClassId: string | null = null;
       if (role === 'student') {
-        const firstClass = await Class.findOne({ isActive: true }).sort({ number: 1 }).lean();
-        if (firstClass) {
-          await User.findByIdAndUpdate(user._id, { classId: firstClass._id.toString() });
-          user.classId = firstClass._id.toString();
-        }
+        const firstClass = await prisma.class.findFirst({
+          where: { isActive: true },
+          orderBy: { number: 'asc' },
+          select: { id: true },
+        });
+        defaultClassId = firstClass?.id ?? null;
       }
+
+      user = await prisma.user.create({
+        data: {
+          email: demoEmail,
+          name: isAdmin ? 'Demo Admin' : 'Demo Student',
+          role,
+          password: null,
+          provider: 'demo',
+          emailVerified: true,
+          classId: defaultClassId,
+        },
+      });
     }
 
-    // Build response without password
-    const userResponse = { ...user } as Record<string, unknown>;
+    const userResponse = toDoc(user) as Record<string, unknown>;
     delete userResponse.password;
+
+    const token = await signAuthToken({
+      id: user.id,
+      email: user.email,
+      role: user.role,
+    });
 
     const response = NextResponse.json({
       user: userResponse,
+      token,
       message: `Demo login as ${role}!`,
-    });
-
-    // Sign and set the auth cookie (same as normal login)
-    const token = await signAuthToken({
-      id: user._id.toString(),
-      email: user.email,
-      role: user.role,
     });
 
     response.cookies.set('eduAuthToken', token, {

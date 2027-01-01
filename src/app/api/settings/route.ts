@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB, Setting } from '@/lib/db';
+import { prisma } from '@/lib/db';
 import { requireAdmin } from '@/lib/api-auth';
 
 export async function GET() {
   try {
-    await connectDB();
-    const settings = await Setting.find().sort({ group: 1 }).lean();
+    const settings = await prisma.setting.findMany({ orderBy: { group: 'asc' } });
 
     const settingsMap: Record<string, string> = {};
     for (const s of settings) {
@@ -42,16 +41,15 @@ export async function POST(request: NextRequest) {
     const authResult = await requireAdmin(request);
     if (authResult instanceof NextResponse) return authResult;
 
-    await connectDB();
     const body = await request.json();
 
     const results: unknown[] = [];
     for (const [key, value] of Object.entries(body)) {
-      const result = await Setting.findOneAndUpdate(
-        { key },
-        { value: String(value), type: 'string', group: 'general' },
-        { upsert: true, new: true }
-      );
+      const result = await prisma.setting.upsert({
+        where: { key },
+        update: { value: String(value), type: 'string', group: 'general' },
+        create: { key, value: String(value), type: 'string', group: 'general' },
+      });
       results.push(result);
     }
 

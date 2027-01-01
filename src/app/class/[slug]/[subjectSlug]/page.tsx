@@ -15,7 +15,8 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Breadcrumbs } from '@/components/shared/Breadcrumbs'
-import { connectDB, waitForSeed, Class, Subject, Chapter, Explanation, CreativeQuestion, McqQuestion, toDoc } from '@/lib/db'
+import { parseSubjectParts } from '@/lib/subject-utils'
+import { prisma, toDoc } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 60
@@ -29,6 +30,7 @@ interface ChapterItem {
   description?: string | null
   icon?: string | null
   color?: string | null
+  part?: string | null
   order: number
   _count?: {
     explanations: number
@@ -45,6 +47,7 @@ interface SubjectData {
   description?: string | null
   icon?: string | null
   color?: string | null
+  parts?: string | null
   chapters: ChapterItem[]
   class: { id: string; name: string; slug: string }
 }
@@ -111,75 +114,57 @@ async function fetchSubjectWithChapters(
   subjectSlug: string
 ): Promise<{ subject: SubjectData; classData: { id: string; name: string; slug: string } } | null> {
   try {
-    await connectDB()
-
     const decodedClassSlug = decodeURIComponent(classSlug)
     const decodedSubjectSlug = decodeURIComponent(subjectSlug)
 
-    // Find class by slug
-    const cls = await Class.findOne({ slug: decodedClassSlug, isActive: true })
-      .select('_id name slug number description')
-      .lean()
+    const cls = await prisma.class.findFirst({
+      where: { slug: decodedClassSlug, isActive: true },
+      select: { id: true, name: true, slug: true },
+    })
     if (!cls) return null
 
-    // Find subject by slug
-    const subject = await Subject.findOne({ classId: String(cls._id), slug: decodedSubjectSlug, isActive: true })
-      .select('_id name slug classId description icon color')
-      .lean()
+    const subject = await prisma.subject.findFirst({
+      where: { classId: cls.id, slug: decodedSubjectSlug, isActive: true },
+      select: { id: true, name: true, slug: true, classId: true, description: true, icon: true, color: true, parts: true },
+    })
     if (!subject) return null
 
-    // Fetch chapters for this subject (lean + only needed fields)
-    const chapters = await Chapter.find({ subjectId: String(subject._id), isActive: true })
-      .sort({ order: 1 })
-      .select('_id name slug subjectId description icon color order')
-      .lean()
-
-    // Use countDocuments — much faster than fetching all docs just for counting
-    const chapterIds = chapters.map(ch => String(ch._id))
-    const [explCounts, creativeCounts, mcqCounts] = await Promise.all([
-      Explanation.aggregate([
-        { $match: { chapterId: { $in: chapterIds } } },
-        { $group: { _id: '$chapterId', count: { $sum: 1 } } },
-      ]),
-      CreativeQuestion.aggregate([
-        { $match: { chapterId: { $in: chapterIds } } },
-        { $group: { _id: '$chapterId', count: { $sum: 1 } } },
-      ]),
-      McqQuestion.aggregate([
-        { $match: { chapterId: { $in: chapterIds } } },
-        { $group: { _id: '$chapterId', count: { $sum: 1 } } },
-      ]),
-    ])
-
-    const explMap = new Map(explCounts.map((r: any) => [r._id, r.count]))
-    const cqMap   = new Map(creativeCounts.map((r: any) => [r._id, r.count]))
-    const mcqMap  = new Map(mcqCounts.map((r: any) => [r._id, r.count]))
-
-    const chaptersWithCounts = chapters.map(chapter => {
-      const key = String(chapter._id)
-      return {
-        ...chapter,
+    const chapters = await prisma.chapter.findMany({
+      where: { subjectId: subject.id, isActive: true },
+      orderBy: { order: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        subjectId: true,
+        description: true,
+        icon: true,
+        color: true,
+        part: true,
+        order: true,
         _count: {
-          explanations: (explMap.get(key) as number) || 0,
-          creativeQuestions: (cqMap.get(key) as number) || 0,
-          mcqQuestions: (mcqMap.get(key) as number) || 0,
-        }
-      }
+          select: {
+            explanations: true,
+            creativeQuestions: true,
+            mcqQuestions: true,
+          },
+        },
+      },
     })
 
     const classData = {
-      id: String(cls._id),
+      id: cls.id,
       name: cls.name,
-      slug: cls.slug
+      slug: cls.slug,
     }
 
     return toDoc<{ subject: SubjectData; classData: { id: string; name: string; slug: string } }>({
       subject: {
         ...subject,
-        chapters: chaptersWithCounts,
-        class: classData
+        chapters,
+        class: classData,
       },
-      classData
+      classData,
     })
   } catch (err) {
     console.error('fetchSubjectWithChapters direct DB error:', err)
@@ -207,10 +192,13 @@ export async function generateMetadata({
 // ─── Page ───────────────────────────────────────────────
 export default async function SubjectDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string; subjectSlug: string }>
+  searchParams: Promise<{ part?: string }>
 }) {
   const { slug, subjectSlug } = await params
+  const { part: activePart } = await searchParams
   const data = await fetchSubjectWithChapters(slug, subjectSlug)
 
   if (!data) {
@@ -219,6 +207,11 @@ export default async function SubjectDetailPage({
 
   const { subject, classData } = data
   const gradient = getSubjectGradient(subject.slug)
+  const parts = parseSubjectParts(subject.parts)
+  const selectedPart = activePart && parts.includes(activePart) ? activePart : null
+  const visibleChapters = selectedPart
+    ? subject.chapters.filter((ch) => ch.part === selectedPart)
+    : subject.chapters
 
   return (
     <main className="min-h-screen bg-white dark:bg-gray-950">
@@ -227,7 +220,10 @@ export default async function SubjectDetailPage({
         <Breadcrumbs
           items={[
             { label: classData.name, href: `/class/${classData.slug}` },
-            { label: subject.name },
+            selectedPart
+              ? { label: subject.name, href: `/class/${classData.slug}/${subject.slug}` }
+              : { label: subject.name },
+            ...(selectedPart ? [{ label: selectedPart }] : []),
           ]}
         />
       </div>
@@ -239,19 +235,51 @@ export default async function SubjectDetailPage({
             {renderSubjectIcon(subject.slug, 'h-5 w-5 text-white')}
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">
-            {subject.name} — Chapters
+            {subject.name}{selectedPart ? ` (${selectedPart})` : ''} — Chapters
           </h1>
         </div>
         <p className="text-gray-500 dark:text-gray-400 text-base ml-[52px]">
           Select a chapter to explore study materials and practice questions
         </p>
+
+        {parts.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 mt-4 ml-[52px]">
+            <Link
+              href={`/class/${classData.slug}/${subject.slug}`}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                !selectedPart
+                  ? `bg-gradient-to-r ${gradient} text-white shadow-sm`
+                  : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
+              }`}
+            >
+              All ({subject.chapters.length})
+            </Link>
+            {parts.map((p) => {
+              const count = subject.chapters.filter((ch) => ch.part === p).length
+              const isSelected = selectedPart === p
+              return (
+                <Link
+                  key={p}
+                  href={`/class/${classData.slug}/${subject.slug}?part=${encodeURIComponent(p)}`}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                    isSelected
+                      ? `bg-gradient-to-r ${gradient} text-white shadow-sm`
+                      : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
+                  }`}
+                >
+                  {p} ({count})
+                </Link>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       {/* Chapter Cards Grid — matches Class > Subject card layout */}
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pb-16">
-        {subject.chapters && subject.chapters.length > 0 ? (
+        {visibleChapters.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
-            {subject.chapters.map((chapter) => {
+            {visibleChapters.map((chapter) => {
               const explanationCount = chapter._count?.explanations || 0
               const creativeCount = chapter._count?.creativeQuestions || 0
               const mcqCount = chapter._count?.mcqQuestions || 0

@@ -23,6 +23,7 @@ interface SubMcq {
   optionC: string
   optionD: string
   correctAnswer: string
+  explanation?: string
 }
 
 export interface McqFormData {
@@ -371,6 +372,13 @@ export default function McqEditor({
                     </div>
                   ))}
                 </div>
+                <QuestionEditor
+                  value={sub.explanation || ''}
+                  onChange={(v) => updateSubMcq(idx, 'explanation', v)}
+                  placeholder="তথ্য / ব্যাখ্যা (Optional)..."
+                  minHeight={48}
+                  label="Explanation (তথ্য/ব্যাখ্যা)"
+                />
               </div>
             ))}
           </div>
